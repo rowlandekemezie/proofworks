@@ -1,0 +1,8 @@
+{
+  "name": "@proofworks/api",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "description": "Wire schemas (Effect Schema) shared by the web client and the Cloudflare worker.",
+  "dependencies": { "effect": "4.2.0", "@proofworks/kernel": "workspace:*" }
+}

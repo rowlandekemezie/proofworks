@@ -34,7 +34,7 @@ export const hostileNumber = fc.oneof(fc.integer(), fc.double(), fc.constantFrom
 export const scenarioId: fc.Arbitrary<ScenarioId> = fc.constantFrom(...(Object.keys(SCENARIOS) as ScenarioId[]))
 export const seed = fc.nat({ max: 0xffffffff })
 
-const coord = fc.record({ x: fc.integer({ min: -1, max: 18 }), y: fc.integer({ min: -1, max: 11 }) })
+const coord = fc.record({ x: fc.integer({ min: -1, max: 16 }), y: fc.integer({ min: -1, max: 10 }) })
 const sid = fc.nat({ max: 12 })
 
 /** Player commands: plausible most of the time, nonsense some of the time. */
@@ -42,7 +42,7 @@ export const command: fc.Arbitrary<Command> = fc.oneof(
   { weight: 30, arbitrary: fc.constant({ t: "tick" } as const) },
   { weight: 4, arbitrary: fc.record({ t: fc.constant("build" as const), type: fc.constantFrom(...STATION_TYPES) }).chain((b) => coord.map((c) => ({ ...b, ...c }))) },
   { weight: 1, arbitrary: fc.record({ t: fc.constant("demolish" as const), id: sid }) },
-  { weight: 1, arbitrary: fc.record({ t: fc.constant("relocate" as const), id: sid, x: fc.integer({ min: -1, max: 18 }), y: fc.integer({ min: -1, max: 11 }) }) },
+  { weight: 1, arbitrary: fc.record({ t: fc.constant("relocate" as const), id: sid, x: fc.integer({ min: -1, max: 16 }), y: fc.integer({ min: -1, max: 10 }) }) },
   { weight: 5, arbitrary: fc.record({ t: fc.constant("link" as const), from: sid, port: fc.nat({ max: 2 }), to: sid }) },
   { weight: 1, arbitrary: fc.record({ t: fc.constant("unlink" as const), from: sid, port: fc.nat({ max: 1 }) }) },
   { weight: 2, arbitrary: fc.record({ t: fc.constant("wip" as const), id: sid, cap: fc.integer({ min: -1, max: 9 }) }) },

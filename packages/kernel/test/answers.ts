@@ -8,7 +8,7 @@ export const ANSWERS: Readonly<Record<LessonId, string>> = {
   interleavings: "1 2 1 2|cas",
   specs: `${lockInvariants("atomic").join(",")}|${lockInvariants("naive").join(",")}|${PROPERTY_KINDS.map(([, k]) => k).join("")}`,
   proofs: [
-    "intro h\ncases h with hp hq\nconstructor\nexact hq\nexact hp",
+    "intro h\nobtain ⟨hp, hq⟩ := h\nconstructor\nexact hq\nexact hp",
     "intro hpq hqr hp\napply hqr\napply hpq\nexact hp",
     "intro h\nrcases h with hp | hq\nright\nexact hp\nleft\nexact hq",
     "intro hpq hnq hp\napply hnq\napply hpq\nexact hp",

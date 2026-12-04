@@ -16,9 +16,13 @@
     "destroy": "alchemy destroy"
   },
   "devDependencies": {
-    "typescript": "7.0.2",
-    "vitest": "5.1.2",
+    "@alchemy.run/cloudflare": "2.0.0-beta.88",
+    "@effect/platform-node": "~4.2.0",
+    "@types/node": "^22",
+    "alchemy": "2.0.0-beta.88",
+    "effect": "4.2.0",
     "fast-check": "4.11.0",
-    "@types/node": "^22"
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
   }
 }

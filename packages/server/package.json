@@ -1,0 +1,15 @@
+{
+  "name": "@proofworks/server",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@alchemy.run/cloudflare": "2.0.0-beta.88",
+    "@proofworks/api": "workspace:*",
+    "@proofworks/kernel": "workspace:*",
+    "alchemy": "2.0.0-beta.88",
+    "effect": "4.2.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.0.0"
+  }
+}

@@ -101,8 +101,8 @@ export const PAYDAY = 4
 export const HIRE_FEE = 60
 export const REFACTOR_COST = 150
 export const MAX_STAFF = 24
-export const GRID_W = 18
-export const GRID_H = 11
+export const GRID_W = 16
+export const GRID_H = 10
 
 export const bitIndex = (bit: number): number => [1, 2, 4, 8, 16].indexOf(bit)
 

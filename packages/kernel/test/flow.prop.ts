@@ -62,7 +62,7 @@ describe("flow core", () => {
         const k = keys[Math.abs(i) % keys.length]!
         const hostile = { ...m, [k]: i < 0 ? i : d } as F.Micro
         const r = F.apply(f, hostile)
-        if (!Number.isSafeInteger((hostile as Record<string, unknown>)[k]) || ((hostile as Record<string, number>)[k] ?? 0) < 0)
+        if (!Number.isSafeInteger((hostile as Record<string, unknown>)[k]) || ((hostile as unknown as Record<string, number>)[k] ?? 0) < 0)
           expect(r).toEqual({ ok: false, guard: "parse" })
       }),
     )

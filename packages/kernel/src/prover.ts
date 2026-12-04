@@ -252,11 +252,15 @@ const check = (hyps: ReadonlyArray<Hyp>, e: Term, want: Prop): boolean => {
     case "inr":
       return w.t === "or" && check(hyps, e.x, w.b)
     default: {
+      // False.elim h : C   for any C, when h : False
+      if (e.t === "app" && e.f.t === "name" && e.f.n === "False.elim") return check(hyps, e.x, F)
+      // absurd a b : C   for any C, when a : A and b : ¬A
+      if (e.t === "app" && e.f.t === "app" && e.f.f.t === "name" && e.f.f.n === "absurd") {
+        const a = infer(hyps, e.f.x)
+        return a !== null && check(hyps, e.x, Not(a))
+      }
       const got = infer(hyps, e)
-      if (!got) return false
-      if (equal(got, want)) return true
-      // False eliminates into anything (False.elim / absurd)
-      return got.t === "false"
+      return got !== null && equal(got, want)
     }
   }
 }
@@ -284,17 +288,24 @@ export const runTactic = (state: ProofState, tactic: string): TacticResult => {
     case "intro":
     case "intros": {
       const names = words.slice(1)
+      // Unnamed hypotheses are inaccessible (a✝), exactly as in Lean: usable by
+      // `assumption`/`contradiction` but not by name.
       if (head === "intros" && names.length === 0) {
         let g = goal
         let n = 0
-        while (unfoldNot(g.target).t === "imp") {
-          const t = unfoldNot(g.target) as Extract<Prop, { t: "imp" }>
-          g = { hyps: [...g.hyps, { name: `a${n === 0 ? "" : n}`, prop: t.a }], target: t.b }
+        // like Lean, bare `intros` only introduces syntactic arrows: it does not unfold ¬
+        while (g.target.t === "imp") {
+          const t = g.target
+          g = { hyps: [...g.hyps, { name: `a✝${n === 0 ? "" : n}`, prop: t.a }], target: t.b }
           n++
         }
         return n === 0 ? err("intros: goal is not an implication") : withGoals(g)
       }
-      if (names.length === 0) names.push("h")
+      if (names.length === 0) {
+        const t = unfoldNot(goal.target)
+        if (t.t !== "imp") return err(`intro: goal ${show(goal.target)} is not an implication`)
+        return withGoals({ hyps: [...goal.hyps, { name: "a✝", prop: t.a }], target: t.b })
+      }
       let g = goal
       for (const n of names) {
         if (!ident.test(n)) return err(`intro: bad name '${n}'`)
@@ -350,43 +361,39 @@ export const runTactic = (state: ProofState, tactic: string): TacticResult => {
         premises.push(u.a)
         ty = u.b
       }
-      if (ty.t === "false") return withGoals(...premises.map((p) => ({ hyps: goal.hyps, target: p })))
       return err(`apply: cannot unify with ${show(goal.target)}`)
     }
     default:
       break
   }
 
-  // destructuring: `cases h with a b`, `obtain ⟨a, b⟩ := h`, `rcases h with ⟨a, b⟩ | a | b`
-  const destruct =
-    /^cases\s+(\S+)(?:\s+with\s+(\S+)(?:\s+(\S+))?)?$/.exec(src) ??
-    null
-  const obtain = /^obtain\s*⟨\s*(\S+?)\s*,\s*(\S+?)\s*⟩\s*:=\s*(\S+)$/.exec(src)
-  const rpair = /^rcases\s+(\S+)\s+with\s*⟨\s*(\S+?)\s*,\s*(\S+?)\s*⟩$/.exec(src)
-  const ror = /^rcases\s+(\S+)\s+with\s+(\S+)\s*\|\s*(\S+)$/.exec(src)
-  let hname: string | undefined
-  let n1: string | undefined
-  let n2: string | undefined
-  if (destruct) [, hname, n1, n2] = destruct
-  else if (obtain) [, n1, n2, hname] = obtain
-  else if (rpair) [, hname, n1, n2] = rpair
-  else if (ror) [, hname, n1, n2] = ror
-  else return err(`unknown tactic '${head ?? ""}'`)
-  if (!hname) return err("cases: missing hypothesis")
+  // destructuring, in Lean 4 core syntax:
+  //   cases h                      (h : False)
+  //   obtain ⟨a, b⟩ := h           (h : A ∧ B)
+  //   rcases h with ⟨a, b⟩         (h : A ∧ B)
+  //   rcases h with a | b          (h : A ∨ B)
+  const bare = /^cases\s+(\S+)$/.exec(src)
+  const obtain = /^obtain\s*⟨\s*([^\s,⟩]+)\s*,\s*([^\s,⟩]+)\s*⟩\s*:=\s*(\S+)$/.exec(src)
+  const rpair = /^rcases\s+(\S+)\s+with\s*⟨\s*([^\s,⟩]+)\s*,\s*([^\s,⟩]+)\s*⟩$/.exec(src)
+  const ror = /^rcases\s+(\S+)\s+with\s+([^\s|]+)\s*\|\s*([^\s|]+)$/.exec(src)
+  if (/^cases\s+\S+\s+with\b/.test(src)) return err("cases … with a b is Lean 3 syntax — use obtain ⟨a, b⟩ := h or rcases h with a | b")
+  const hname = bare?.[1] ?? obtain?.[3] ?? rpair?.[1] ?? ror?.[1]
+  if (hname === undefined) return err(`unknown tactic '${head ?? ""}'`)
   const hp = lookup(goal.hyps, hname)
-  if (!hp) return err(`cases: unknown hypothesis '${hname}'`)
+  if (!hp) return err(`unknown hypothesis '${hname}'`)
+  if (bare) {
+    if (hp.t === "false") return okState(rest)
+    return err(`cases: name the parts — use obtain ⟨a, b⟩ := ${hname} or rcases ${hname} with a | b`)
+  }
+  const [a, b] = obtain ? [obtain[1]!, obtain[2]!] : rpair ? [rpair[2]!, rpair[3]!] : [ror![2]!, ror![3]!]
+  if (!ident.test(a) || !ident.test(b)) return err("bad names")
   const others = goal.hyps.filter((h) => h.name !== hname)
-  const a = n1 ?? `${hname}_1`
-  const b = n2 ?? `${hname}_2`
-  if (!ident.test(a) || !ident.test(b)) return err("cases: bad names")
-  if (hp.t === "and") return withGoals({ hyps: [...others, { name: a, prop: hp.a }, { name: b, prop: hp.b }], target: goal.target })
-  if (hp.t === "or")
-    return withGoals(
-      { hyps: [...others, { name: a, prop: hp.a }], target: goal.target },
-      { hyps: [...others, { name: b, prop: hp.b }], target: goal.target },
-    )
-  if (hp.t === "false") return okState(rest)
-  return err(`cases: ${show(hp)} is not a conjunction, disjunction or False`)
+  if (ror) {
+    if (hp.t !== "or") return err(`rcases: ${show(hp)} is not a disjunction`)
+    return withGoals({ hyps: [...others, { name: a, prop: hp.a }], target: goal.target }, { hyps: [...others, { name: b, prop: hp.b }], target: goal.target })
+  }
+  if (hp.t !== "and") return err(`${show(hp)} is not a conjunction`)
+  return withGoals({ hyps: [...others, { name: a, prop: hp.a }, { name: b, prop: hp.b }], target: goal.target })
 }
 
 export const splitScript = (script: string): ReadonlyArray<string> =>

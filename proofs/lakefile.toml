@@ -1,0 +1,10 @@
+name = "proofworks"
+version = "0.1.0"
+defaultTargets = ["Proofworks", "flowcheck"]
+
+[[lean_lib]]
+name = "Proofworks"
+
+[[lean_exe]]
+name = "flowcheck"
+root = "Main"
