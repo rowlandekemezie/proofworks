@@ -104,7 +104,8 @@ pnpm dev:worker     # full stack in local workerd via `alchemy dev`, http://loca
 ```
 
 `dev:worker` keeps Alchemy state on disk (`PROOFWORKS_LOCAL_STATE=1`), so it
-needs no Cloudflare account.
+needs no Cloudflare account. It serves the client build that existed when it
+started; restart it after `pnpm build`.
 
 ## Verifying it
 

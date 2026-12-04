@@ -134,9 +134,9 @@ const pushToast = (c: Ctx, text: string, tone: Tone, at: number): Pick<Ctx, "toa
 const toastFor = (e: GameEvent): readonly [string, Tone] | null => {
   switch (e.e) {
     case "incident":
-      return [`Incident #${e.id}: a ${["shallow", "edge-case", "race", "logic"][e.cls]} bug hit production. A hotfix is on its way to the Inbox.`, "bad"]
+      return [`Incident #${e.id + 1}: a ${["shallow", "edge-case", "race", "logic"][e.cls]} bug hit production. A hotfix is on its way to the Inbox.`, "bad"]
     case "resolved":
-      return [`Incident #${e.id} resolved in ${e.ttr} ticks.`, "good"]
+      return [`Incident #${e.id + 1} resolved in ${e.ttr} ticks.`, "good"]
     case "learned":
       return [`Lesson complete: +${e.kp} KP`, "good"]
     case "researched":

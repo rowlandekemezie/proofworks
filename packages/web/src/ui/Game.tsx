@@ -155,9 +155,9 @@ const describe = (e: GameEvent): readonly [string, string] => {
     case "caught":
       return [`station #${e.station} caught ${e.defects} defect${e.defects > 1 ? "s" : ""} in #${e.job}`, "var(--info)"]
     case "incident":
-      return [`INCIDENT #${e.id}: ${DEFECT_NAMES[e.cls]} bug in production`, "var(--bad)"]
+      return [`INCIDENT #${e.id + 1}: ${DEFECT_NAMES[e.cls]} bug in production`, "var(--bad)"]
     case "resolved":
-      return [`incident #${e.id} resolved after ${e.ttr} ticks`, "var(--good)"]
+      return [`incident #${e.id + 1} resolved after ${e.ttr} ticks`, "var(--good)"]
     case "scrapped":
       return [`scrapped #${e.job}`, "var(--dim)"]
     case "learned":
@@ -195,7 +195,7 @@ function Feed() {
         {game.incidents.map((i) => (
           <div key={i.id} className="line">
             <span className="t">t{i.openedAt}</span>
-            <span className="bad">incident #{i.id} ({DEFECT_NAMES[i.cls]})</span> {i.hotfix === null ? "· awaiting hotfix" : `· hotfix #${i.hotfix} in progress`}
+            <span className="bad">incident #{i.id + 1} ({DEFECT_NAMES[i.cls]})</span> {i.hotfix === null ? "· awaiting hotfix" : `· hotfix #${i.hotfix} in progress`}
           </div>
         ))}
         <div className="line faint">

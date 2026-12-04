@@ -252,7 +252,7 @@ export function ContractTab({ game }: { game: State }) {
         <span className="label">Verify Factory (model checking)</span>
         <div className="muted" style={{ fontSize: 12 }}>
           Explore every interleaving of N items through your current layout and look for gridlock or broken invariants — the same check TLC runs on{" "}
-          <code>Factory.tla</code>.
+          <code>spec/tla/Flow.tla</code>.
         </div>
         <div className="row">
           {[1, 2, 3].map((n) => (
