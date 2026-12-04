@@ -1,0 +1,9 @@
+node_modules
+dist
+.alchemy
+.wrangler
+*.log
+.env
+.env.*
+proofs/.lake
+/traces

@@ -1,0 +1,24 @@
+{
+  "name": "proofworks",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.28.0",
+  "scripts": {
+    "dev": "pnpm --filter @proofworks/web dev",
+    "build": "pnpm --filter @proofworks/web build",
+    "typecheck": "tsc -p packages/kernel && tsc -p packages/web && tsc -p packages/server",
+    "props": "vitest run --project kernel --project server",
+    "lint:state": "node scripts/no-implicit-state.mts",
+    "verify:lean": "cd proofs && lake build && ./difftest.sh",
+    "verify:tla": "bash scripts/tlc.sh",
+    "verify": "pnpm lint:state && pnpm typecheck && pnpm props && pnpm verify:lean && pnpm verify:tla",
+    "deploy": "alchemy deploy",
+    "destroy": "alchemy destroy"
+  },
+  "devDependencies": {
+    "typescript": "7.0.2",
+    "vitest": "5.1.2",
+    "fast-check": "4.11.0",
+    "@types/node": "^22"
+  }
+}

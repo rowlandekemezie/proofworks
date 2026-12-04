@@ -1,0 +1,7 @@
+{
+  "name": "@proofworks/kernel",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "description": "Pure, deterministic game kernel. Zero runtime dependencies."
+}
