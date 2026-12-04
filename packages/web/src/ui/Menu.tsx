@@ -5,7 +5,7 @@ import { nextUnplayed } from "../machine.ts"
 import { useSel, useSend } from "./ctx.ts"
 
 const PILLARS: ReadonlyArray<readonly [string, string]> = [
-  ["One semantics, three implementations", "The factory's flow rules are written once in SEMANTICS.md and implemented in TypeScript (the game), TLA+ (model checked with TLC) and Lean 4 (proved). Millions of random traces are replayed through all three."],
+  ["One semantics, three implementations", "The factory's flow rules are written once in SEMANTICS.md and implemented in TypeScript (the game), TLA+ (model checked with TLC) and Lean 4 (proved). Hundreds of thousands of random micro-steps are cross-checked between them on every change."],
   ["Proved, not just tested", "Lean 4 proves that every one of the 14 micro-steps preserves the seven flow invariants — conservation, capacity, unique location, ship safety and more — for every reachable state."],
   ["Properties, not unit tests", "The kernel is checked by fast-check properties: arbitrary play never breaks an invariant, replays are deterministic, and the kernel refines the TLA+ spec step for step."],
   ["No hidden state", "Every bit of game and UI state is explicit data in one XState machine. Randomness is a seed in the state, time arrives as event data, and the server re-simulates your replay to verify your score."],

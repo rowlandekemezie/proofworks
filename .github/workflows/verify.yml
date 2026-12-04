@@ -1,0 +1,76 @@
+name: verify
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  properties:
+    name: Properties, types, effect boundary, build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint:state
+      - run: pnpm typecheck
+      - run: pnpm props
+      - run: pnpm build
+      - uses: actions/upload-artifact@v4
+        with: { name: web-dist, path: packages/web/dist }
+
+  lean:
+    name: Lean proofs, oracle differential, formal cross-checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - name: Install Lean (elan)
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - run: pnpm verify:lean
+      - run: pnpm verify:formal
+
+  tla:
+    name: TLA+ model checking and trace validation
+    runs-on: ubuntu-latest
+    env:
+      TLA2TOOLS_JAR: ${{ github.workspace }}/tla2tools.jar
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: pnpm install --frozen-lockfile
+      - run: curl -sSfL -o tla2tools.jar https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
+      - run: pnpm verify:tla
+      - name: Validate kernel traces against Flow.tla
+        run: |
+          node scripts/gen-flow-traces.mts "$RUNNER_TEMP/traces" 100 300 1
+          bash scripts/check-traces.sh "$RUNNER_TEMP/traces"
+
+  deploy:
+    name: Deploy to Cloudflare
+    needs: [properties, lean, tla]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    concurrency: deploy
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      DO_NOT_TRACK: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run deploy --stage prod --yes --no-input
