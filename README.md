@@ -2,6 +2,8 @@
 
 **A software factory game where the verification techniques are the upgrades.**
 
+Play: https://proofworks-proofworks-prod-i3ltl7upyjihiakd.rowland-ekemezie.workers.dev
+
 You lay out a delivery pipeline on a grid: intake → spec → dev → checks → deploy.
 Features flow through it as items, defects hide inside them, and escaped bugs
 turn into production incidents. Each contract raises the bar. To keep up you
@@ -142,6 +144,10 @@ pnpm run deploy --stage prod      # a named stage
 pnpm run destroy
 ```
 
+Instead of a token you can sign in once with `alchemy profile edit --add Cloudflare`
+(OAuth device login). Deploy state lives in a state-store Worker on your account,
+so deploys from any machine or from CI share it.
+
 CI (`.github/workflows/verify.yml`) runs every check above. On pushes to `main`
 it then deploys the `prod` stage, using the repository secrets
 `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
@@ -153,5 +159,5 @@ it then deploys the `prod` stage, using the repository secrets
 | `GET /api/health` | liveness |
 | `GET /api/daily` | today's date, seed and board id |
 | `POST /api/runs` | submit a replay → re-simulated, ranked; `400` for a bad shape, `422` for a run that does not verify |
-| `GET /api/boards/:board` | top 50 (`daily_YYYY-MM-DD` or `contract_<id>`) |
-| `GET /api/runs/:runId` | the stored replay, for Watch |
+| `GET /api/boards/:board` | top 50; `:board` is the URL-encoded `daily:YYYY-MM-DD` or `contract:<id>` |
+| `GET /api/runs/:runId` | the stored replay, for Watch (`daily_YYYY-MM-DD.<replay id>`) |
