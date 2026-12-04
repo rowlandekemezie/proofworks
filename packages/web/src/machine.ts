@@ -53,6 +53,13 @@ export interface LessonCtx {
   readonly done: boolean
 }
 
+/** The ⌘K command palette: open flag, the typed query, the highlighted row. */
+export interface PaletteCtx {
+  readonly open: boolean
+  readonly query: string
+  readonly index: number
+}
+
 export interface WatchCtx {
   readonly title: string
   readonly queue: ReadonlyArray<number | Command>
@@ -81,7 +88,10 @@ export interface Ctx {
   readonly boardName: string
   readonly submit: { readonly status: "idle" | "sending" | "done" | "error"; readonly result: SubmitResult | null; readonly error: string | null }
   readonly watch: WatchCtx | null
+  /** Title for the replay being fetched, from the WATCH event. */
+  readonly watchTitle: string
   readonly error: string | null
+  readonly palette: PaletteCtx
 }
 
 export type Ev =
@@ -118,6 +128,10 @@ export type Ev =
   | { type: "RETRY"; seed: number; at: number }
   | { type: "MENU" }
   | { type: "RENAME"; name: string }
+  | { type: "PALETTE.OPEN" }
+  | { type: "PALETTE.CLOSE" }
+  | { type: "PALETTE.QUERY"; query: string }
+  | { type: "PALETTE.MOVE"; index: number }
 
 const FEED = 80
 const TOAST_MS = 4200
@@ -258,12 +272,18 @@ export const appMachine = setup({
     boardName: "",
     submit: { status: "idle", result: null, error: null },
     watch: null,
+    watchTitle: "",
     error: null,
+    palette: { open: false, query: "", index: 0 },
   },
   invoke: { src: "toastClock" },
   on: {
     "TOAST.DISMISS": { actions: assign({ toasts: ({ context, event }) => context.toasts.filter((t) => t.id !== event.id) }) },
     "TOAST.EXPIRE": { actions: assign({ toasts: ({ context, event }) => context.toasts.filter((t) => event.now - t.at < TOAST_MS) }) },
+    "PALETTE.OPEN": { actions: assign({ palette: { open: true, query: "", index: 0 } }) },
+    "PALETTE.CLOSE": { actions: assign({ palette: { open: false, query: "", index: 0 } }) },
+    "PALETTE.QUERY": { actions: assign({ palette: ({ context, event }) => ({ ...context.palette, query: event.query.slice(0, 80), index: 0 }) }) },
+    "PALETTE.MOVE": { actions: assign({ palette: ({ context, event }) => ({ ...context.palette, index: Math.max(0, Math.floor(event.index)) }) }) },
     RENAME: {
       actions: [
         assign({ profile: ({ context, event }) => ({ ...context.profile, name: event.name.slice(0, 24) }) }),
@@ -306,7 +326,7 @@ export const appMachine = setup({
 
     board: {
       initial: "loading",
-      on: { BACK: "#app.menu", WATCH: ".watchLoading", BOARD: { target: ".loading", actions: assign({ boardName: ({ event }) => event.board, board: null }) } },
+      on: { BACK: "#app.menu", WATCH: { target: ".watchLoading", actions: assign({ watchTitle: ({ event }) => event.title.slice(0, 40), error: null }) }, BOARD: { target: ".loading", actions: assign({ boardName: ({ event }) => event.board, board: null }) } },
       states: {
         loading: {
           invoke: {
@@ -323,9 +343,9 @@ export const appMachine = setup({
             input: ({ event }) => (event as Extract<Ev, { type: "WATCH" }>).runId,
             onDone: {
               target: "#app.watching",
-              actions: assign(({ event }) => ({
+              actions: assign(({ context, event }) => ({
                 ...freshGame(event.output.scenario, event.output.seed, 0),
-                watch: { title: "Replay", queue: event.output.log },
+                watch: { title: context.watchTitle, queue: event.output.log },
               })),
             },
             onError: { target: "ready", actions: assign({ error: () => "Could not load that replay." }) },

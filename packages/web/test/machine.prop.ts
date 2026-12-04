@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest"
 import { createActor, fromCallback, fromPromise, waitFor } from "xstate"
 import { audit, fingerprint, run, verifyFactory, type Replay, type ScenarioId, type State } from "@proofworks/kernel"
 import { appMachine, type Ev } from "../src/machine.ts"
+import { commandsFor, filterCommands, fuzzy, situationOf } from "../src/commands.ts"
 import type { Profile } from "../src/storage.ts"
 import type { BoardView, SubmitResult } from "@proofworks/api"
 import type { VerifyResult } from "../src/verify.ts"
@@ -61,7 +62,17 @@ const event: fc.Arbitrary<Ev> = fc.oneof(
   { weight: 2, arbitrary: fc.boolean().map((good): Ev => ({ type: "LESSON.SUBMIT", answer: good ? "__ANSWER__" : "wrong", at: at() })) },
   { weight: 2, arbitrary: fc.constant<Ev>({ type: "LESSON.CLOSE" }) },
   { weight: 1, arbitrary: fc.constant<Ev>({ type: "TOAST.EXPIRE", now: 1e12 }) },
+  { weight: 1, arbitrary: paletteEvent() },
 )
+
+/** Command palette events: open, close, type, move the highlight. */
+function paletteEvent(): fc.Arbitrary<Ev> {
+  return fc.oneof(
+    fc.constantFrom<Ev>({ type: "PALETTE.OPEN" }, { type: "PALETTE.CLOSE" }),
+    fc.string({ maxLength: 100 }).map((query): Ev => ({ type: "PALETTE.QUERY", query })),
+    fc.double({ min: -5, max: 500, noNaN: true }).map((index): Ev => ({ type: "PALETTE.MOVE", index })),
+  )
+}
 
 const play = async (sc: ScenarioId, sd: number, events: ReadonlyArray<Ev>) => {
   const actor = createActor(testMachine).start()
@@ -139,6 +150,95 @@ describe("app machine", () => {
         actor.stop()
       }),
       { numRuns: 60 },
+    )
+  })
+
+  it("the command palette is pure UI: its events change nothing but the palette", async () => {
+    await fc.assert(
+      fc.asyncProperty(scenario, seed, fc.array(event, { maxLength: 30 }), fc.array(paletteEvent(), { minLength: 1, maxLength: 20 }), async (sc, sd, events, pal) => {
+        const actor = await play(sc, sd, events)
+        const before = actor.getSnapshot()
+        for (const e of pal) actor.send(e)
+        const after = actor.getSnapshot()
+        expect(after.value).toEqual(before.value)
+        expect({ ...after.context, palette: null }).toEqual({ ...before.context, palette: null })
+        expect(after.context.palette.query.length).toBeLessThanOrEqual(80)
+        expect(Number.isInteger(after.context.palette.index) && after.context.palette.index >= 0).toBe(true)
+        actor.stop()
+      }),
+      { numRuns: 80 },
+    )
+  })
+
+  it("every command the palette offers can be run from where it is offered, and play stays replayable", async () => {
+    const settle = () => new Promise((r) => setTimeout(r, 0))
+    await fc.assert(
+      fc.asyncProperty(fc.array(fc.tuple(fc.nat(), seed), { minLength: 1, maxLength: 40 }), async (picks) => {
+        const actor = createActor(testMachine).start()
+        await waitFor(actor, (s) => s.matches("menu"))
+        for (const [pick, sd] of picks) {
+          const snap = actor.getSnapshot()
+          const cmds = commandsFor(situationOf(snap.value, snap.context))
+          expect(new Set(cmds.map((c) => c.id)).size).toBe(cmds.length)
+          if (cmds.length === 0) {
+            await settle()
+            continue
+          }
+          const cmd = cmds[pick % cmds.length]!
+          actor.send({ type: "PALETTE.OPEN" })
+          actor.send({ type: "PALETTE.CLOSE" })
+          for (const e of cmd.run({ seed: sd, at: at(), date: "2026-12-04" })) actor.send(e)
+          await settle()
+          const c = actor.getSnapshot().context
+          if (c.game) {
+            expect(audit(c.game)).toEqual([])
+            if (actor.getSnapshot().matches("game")) {
+              const replayed = run({ v: 1, scenario: c.game.scenario, seed: c.game.seed, log: c.log })
+              expect(replayed.rejected).toBe(0)
+              expect(fingerprint(replayed.state)).toBe(fingerprint(c.game))
+            }
+          }
+        }
+        actor.stop()
+      }),
+      { numRuns: 60 },
+    )
+  })
+
+  it("palette search: hits point at matching characters in order, and an empty query keeps every command", () => {
+    const labels = fc.string({ maxLength: 40 })
+    fc.assert(
+      fc.property(fc.string({ maxLength: 8 }), labels, (q, label) => {
+        const m = fuzzy(q, label)
+        const chars = [...q.toLowerCase()].filter((ch) => ch !== " " && q.trim() !== "")
+        if (m === null) return
+        expect(m.hits.length).toBe(chars.length)
+        m.hits.forEach((h, k) => {
+          expect(label.toLowerCase()[h]).toBe(chars[k])
+          if (k > 0) expect(h).toBeGreaterThan(m.hits[k - 1]!)
+        })
+      }),
+    )
+    fc.assert(
+      fc.property(fc.string({ minLength: 1, maxLength: 6 }), labels, labels, (q, pre, post) => {
+        fc.pre(q.trim() !== "" && !q.includes(" "))
+        const label = pre + q + post
+        const m = fuzzy(q, label)!
+        expect(m).not.toBeNull()
+        // contiguous: the hits are one run of consecutive indices
+        m.hits.forEach((h, k) => k > 0 && expect(h).toBe(m.hits[k - 1]! + 1))
+        // and it outranks every label that only matches as a scattered subsequence
+        const scattered = [...q].join("_")
+        if (q.length > 1 && !scattered.toLowerCase().includes(q.trim().toLowerCase())) expect(m.score).toBeGreaterThan(fuzzy(q, scattered)!.score)
+      }),
+    )
+    fc.assert(
+      fc.property(fc.string({ maxLength: 6 }), (q) => {
+        const all = commandsFor({ where: "menu", sub: "", ctx: appMachine.config.context as never })
+        const ranked = filterCommands(all, q)
+        if (q.trim() === "") expect(ranked.map((r) => r.cmd.id)).toEqual(all.map((c) => c.id))
+        for (const r of ranked) expect(fuzzy(q, r.cmd.label)).not.toBeNull()
+      }),
     )
   })
 })

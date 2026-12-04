@@ -2,7 +2,7 @@
  * The factory floor canvas. A requestAnimationFrame loop paints the current
  * machine snapshot (no copies kept here); pointer input becomes machine events.
  */
-import { useEffect, useRef } from "react"
+import { useEffect, useRef, type ReactNode } from "react"
 import { Flow, type Command } from "@proofworks/kernel"
 import { TICK_MS } from "../machine.ts"
 import { now } from "../effects.ts"
@@ -11,7 +11,7 @@ import { AppCtx } from "./ctx.ts"
 
 const clamp01 = (x: number): number => (x < 0 ? 0 : x > 1 ? 1 : x)
 
-export function Floor({ interactive }: { interactive: boolean }) {
+export function Floor({ interactive, children }: { interactive: boolean; children?: ReactNode }) {
   const actor = AppCtx.useActorRef()
   const canvasRef = useRef<HTMLCanvasElement>(null)
 
@@ -152,6 +152,7 @@ export function Floor({ interactive }: { interactive: boolean }) {
   return (
     <div className="floor">
       <canvas ref={canvasRef} aria-label="factory floor" />
+      {children}
     </div>
   )
 }

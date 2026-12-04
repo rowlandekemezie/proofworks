@@ -4,6 +4,7 @@
  */
 import { Flow, GRID_H, GRID_W, STATIONS, workFor, type Job, type Machine, type State, type Tech } from "@proofworks/kernel"
 import type { Drag, Tool } from "./machine.ts"
+import { COLORS, FONT_MONO, FONT_SANS, tint } from "./theme.ts"
 
 type FlowT = Flow.Flow
 
@@ -18,6 +19,12 @@ export interface Geometry {
 export const geometry = (width: number, height: number): Geometry => {
   const tile = Math.max(28, Math.floor(Math.min(width / GRID_W, height / GRID_H)))
   return { tile, ox: Math.floor((width - tile * GRID_W) / 2), oy: Math.floor((height - tile * GRID_H) / 2), width, height }
+}
+
+/** Fit the tile rectangle [x0, x1) × [y0, y1) into the canvas: a cropped view for showcases. */
+export const focusGeometry = (width: number, height: number, x0: number, y0: number, x1: number, y1: number): Geometry => {
+  const tile = Math.min(width / (x1 - x0), height / (y1 - y0))
+  return { tile, ox: (width - tile * (x1 - x0)) / 2 - x0 * tile, oy: (height - tile * (y1 - y0)) / 2 - y0 * tile, width, height }
 }
 
 export const tileAt = (g: Geometry, px: number, py: number): { x: number; y: number } | null => {
@@ -66,24 +73,7 @@ export const machineAt = (machines: ReadonlyArray<Machine>, tile: { x: number; y
 
 // ------------------------------------------------------------- palette
 
-export const COLORS = {
-  bg: "#0b1020",
-  grid: "rgba(148,163,184,0.07)",
-  gridMajor: "rgba(148,163,184,0.12)",
-  card: "#151c33",
-  cardHi: "#1c2545",
-  edge: "rgba(148,163,184,0.25)",
-  text: "#e2e8f0",
-  dim: "#8592ad",
-  pass: "#4ade80",
-  fail: "#f87171",
-  belt: "rgba(203,213,225,0.45)",
-  feature: "#fbbf24",
-  bug: "#38bdf8",
-  hotfix: "#fb7185",
-  select: "#a78bfa",
-  warn: "#f59e0b",
-} as const
+export { COLORS }
 
 const kindColor = (j: Job | undefined): string => (j?.kind === "bug" ? COLORS.bug : j?.kind === "hotfix" ? COLORS.hotfix : COLORS.feature)
 
@@ -151,6 +141,10 @@ const belt = (ctx: CanvasRenderingContext2D, a: readonly [number, number], port:
   ctx.bezierCurveTo(c1[0]!, c1[1]!, b[0] - d, b[1], b[0], b[1])
 }
 
+
+const portsOf = (kind: number): ReadonlyArray<0 | 1> =>
+  kind === Flow.Kind.check ? [0, 1] : kind === Flow.Kind.deploy ? [1] : kind === Flow.Kind.discard ? [] : [0]
+
 export const draw = (ctx: CanvasRenderingContext2D, g: Geometry, v: View): void => {
   const flow = v.ghost ?? v.game.flow
   const prevFlow = v.ghost ? null : (v.prev?.flow ?? null)
@@ -159,38 +153,41 @@ export const draw = (ctx: CanvasRenderingContext2D, g: Geometry, v: View): void 
   const jobs = new Map(v.game.jobs.map((j) => [j.id, j]))
   const prevJobs = new Map((v.prev?.jobs ?? []).map((j) => [j.id, j]))
   const T = g.tile
+  const R = Math.max(5, T * 0.13)
 
-  // floor
+  // floor: flat surface with a dot grid at tile corners
   ctx.fillStyle = COLORS.bg
   ctx.fillRect(0, 0, g.width, g.height)
-  for (let x = 0; x <= GRID_W; x++) {
-    ctx.strokeStyle = x % 4 === 0 ? COLORS.gridMajor : COLORS.grid
-    ctx.beginPath()
-    ctx.moveTo(g.ox + x * T + 0.5, g.oy)
-    ctx.lineTo(g.ox + x * T + 0.5, g.oy + GRID_H * T)
+  const dot = Math.max(1, T * 0.022)
+  for (let x = 0; x <= GRID_W; x++)
+    for (let y = 0; y <= GRID_H; y++) {
+      ctx.fillStyle = x % 4 === 0 && y % 4 === 0 ? COLORS.dotMajor : COLORS.dot
+      ctx.fillRect(g.ox + x * T - dot / 2, g.oy + y * T - dot / 2, dot, dot)
+    }
+  if (v.ghost) {
+    ctx.strokeStyle = tint(COLORS.warn, 0.35)
+    ctx.setLineDash([6, 5])
+    ctx.lineWidth = 1
+    roundRect(ctx, g.ox + 0.5, g.oy + 0.5, GRID_W * T - 1, GRID_H * T - 1, 10)
     ctx.stroke()
-  }
-  for (let y = 0; y <= GRID_H; y++) {
-    ctx.strokeStyle = y % 4 === 0 ? COLORS.gridMajor : COLORS.grid
-    ctx.beginPath()
-    ctx.moveTo(g.ox, g.oy + y * T + 0.5)
-    ctx.lineTo(g.ox + GRID_W * T, g.oy + y * T + 0.5)
-    ctx.stroke()
+    ctx.setLineDash([])
   }
 
   // belts
-  ctx.lineWidth = Math.max(2, T * 0.045)
+  ctx.lineWidth = Math.max(1.5, T * 0.032)
+  ctx.lineCap = "round"
   for (const l of flow.links) {
     const a = boxes.get(l.from)
     const b = boxes.get(l.to)
     if (!a || !b) continue
-    ctx.strokeStyle = l.port === 0 ? COLORS.belt : "rgba(248,113,113,0.55)"
-    ctx.setLineDash([T * 0.12, T * 0.1])
-    ctx.lineDashOffset = -v.time * T * 0.6
+    ctx.strokeStyle = l.port === 0 ? COLORS.belt : COLORS.beltFail
+    ctx.setLineDash([T * 0.07, T * 0.11])
+    ctx.lineDashOffset = -v.time * T * 0.55
     belt(ctx, portPoint(a, l.port), l.port, inputPoint(b), T)
     ctx.stroke()
   }
   ctx.setLineDash([])
+  ctx.lineCap = "butt"
 
   // stations
   for (const m of machines) {
@@ -199,38 +196,71 @@ export const draw = (ctx: CanvasRenderingContext2D, g: Geometry, v: View): void 
     if (!st) continue
     const spec = STATIONS[m.type]
     const sel = v.selected === m.id
-    const blocked = st.out !== null && (() => {
-      const l = Flow.linkAt(flow, st.id, st.out!.port)
-      if (!l) return true
-      const t = Flow.station(flow, l.to)
-      return !t || t.queue.length >= t.cap
-    })()
+    const blocked =
+      st.out !== null &&
+      (() => {
+        const l = Flow.linkAt(flow, st.id, st.out!.port)
+        if (!l) return true
+        const t = Flow.station(flow, l.to)
+        return !t || t.queue.length >= t.cap
+      })()
     const needsCrew = spec.crew !== "none" && st.slots === 0
+    const busy = st.proc.length > 0
+
+    // body
+    if (sel) {
+      ctx.shadowColor = tint("#5e6ad2", 0.55)
+      ctx.shadowBlur = T * 0.35
+    }
     ctx.fillStyle = sel ? COLORS.cardHi : COLORS.card
-    roundRect(ctx, b.x, b.y, b.w, b.h, T * 0.12)
+    roundRect(ctx, b.x, b.y, b.w, b.h, R)
     ctx.fill()
-    ctx.lineWidth = sel ? 2.5 : 1.25
-    ctx.strokeStyle = sel ? COLORS.select : blocked ? COLORS.warn : COLORS.edge
+    ctx.shadowBlur = 0
+    ctx.shadowColor = "transparent"
+    // top sheen
+    const sheen = ctx.createLinearGradient(0, b.y, 0, b.y + b.h)
+    sheen.addColorStop(0, "rgba(255,255,255,0.045)")
+    sheen.addColorStop(0.5, "rgba(255,255,255,0)")
+    ctx.fillStyle = sheen
+    roundRect(ctx, b.x, b.y, b.w, b.h, R)
+    ctx.fill()
+    // activity tint
+    if (busy) {
+      const glow = ctx.createRadialGradient(b.cx, b.y + b.h, 0, b.cx, b.y + b.h, b.w * 0.9)
+      glow.addColorStop(0, tint(spec.color, 0.16))
+      glow.addColorStop(1, tint(spec.color, 0))
+      ctx.fillStyle = glow
+      roundRect(ctx, b.x, b.y, b.w, b.h, R)
+      ctx.fill()
+    }
+    ctx.lineWidth = sel ? 1.5 : 1
+    ctx.strokeStyle = sel ? COLORS.select : blocked ? tint(COLORS.warn, 0.7) : needsCrew ? tint(COLORS.fail, 0.55) : COLORS.edge
     if (blocked && !sel) ctx.setLineDash([4, 3])
+    roundRect(ctx, b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1, R)
     ctx.stroke()
     ctx.setLineDash([])
-    // accent stripe
-    ctx.fillStyle = spec.color
-    roundRect(ctx, b.x, b.y, b.w, Math.max(3, T * 0.06), 2)
+
+    // glyph chip
+    const cs = Math.round(T * 0.27)
+    const cx0 = b.x + T * 0.08
+    const cy0 = b.y + T * 0.08
+    ctx.fillStyle = tint(spec.color, 0.15)
+    roundRect(ctx, cx0, cy0, cs, cs, Math.max(3, cs * 0.24))
     ctx.fill()
-    // glyph
     ctx.fillStyle = spec.color
-    ctx.font = `700 ${Math.round(T * 0.2)}px "JetBrains Mono", ui-monospace, monospace`
-    ctx.textBaseline = "top"
+    ctx.font = `650 ${Math.max(8, Math.round(T * 0.11))}px ${FONT_MONO}`
+    ctx.textBaseline = "middle"
+    ctx.textAlign = "center"
+    ctx.fillText(spec.glyph, cx0 + cs / 2, cy0 + cs / 2 + 0.5)
     ctx.textAlign = "left"
-    ctx.fillText(spec.glyph, b.x + T * 0.08, b.y + T * 0.1)
+
     // slot pips (top right)
     if (spec.crew !== "none" || m.type === "ship") {
-      const r = Math.max(2, T * 0.035)
+      const r = Math.max(1.8, T * 0.028)
       for (let k = 0; k < st.slots; k++) {
         ctx.beginPath()
-        ctx.arc(b.x + b.w - T * 0.08 - k * r * 2.6, b.y + T * 0.15, r, 0, Math.PI * 2)
-        ctx.fillStyle = k < st.proc.length ? spec.color : "rgba(148,163,184,0.35)"
+        ctx.arc(b.x + b.w - T * 0.1 - k * r * 2.8, cy0 + cs / 2, r, 0, Math.PI * 2)
+        ctx.fillStyle = k < st.proc.length ? spec.color : "rgba(255,255,255,0.16)"
         ctx.fill()
       }
     }
@@ -238,45 +268,61 @@ export const draw = (ctx: CanvasRenderingContext2D, g: Geometry, v: View): void 
     if (m.type !== "inbox") {
       const gw = b.w - T * 0.16
       const gx = b.x + T * 0.08
-      const gy = b.y + b.h - T * 0.09
-      ctx.fillStyle = "rgba(148,163,184,0.18)"
-      ctx.fillRect(gx, gy, gw, Math.max(2, T * 0.035))
-      ctx.fillStyle = st.cap > 0 && st.queue.length >= st.cap ? COLORS.warn : "rgba(148,163,184,0.7)"
-      ctx.fillRect(gx, gy, st.cap === 0 ? 0 : (gw * st.queue.length) / st.cap, Math.max(2, T * 0.035))
+      const gh = Math.max(2, T * 0.026)
+      const gy = b.y + b.h - T * 0.08 - gh
+      ctx.fillStyle = "rgba(255,255,255,0.07)"
+      roundRect(ctx, gx, gy, gw, gh, gh / 2)
+      ctx.fill()
+      const full = st.cap > 0 && st.queue.length >= st.cap
+      const w = st.cap === 0 ? 0 : (gw * st.queue.length) / st.cap
+      if (w > 0) {
+        ctx.fillStyle = full ? COLORS.warn : "rgba(255,255,255,0.42)"
+        roundRect(ctx, gx, gy, w, gh, gh / 2)
+        ctx.fill()
+      }
     }
     // ship gate policy pips
     if (m.type === "ship" && st.param !== 0) {
-      const bits = [1, 2, 4, 8, 16].filter((x) => st.param & x)
       const order = ["unit", "prop", "model", "proof", "review"] as const
-      bits.forEach((bit, k) => {
-        ctx.fillStyle = STATIONS[order[[1, 2, 4, 8, 16].indexOf(bit)]!].color
-        ctx.fillRect(b.x + T * 0.08 + k * T * 0.1, b.y + T * 0.36, T * 0.07, T * 0.07)
+      const bits = [1, 2, 4, 8, 16]
+      let k = 0
+      bits.forEach((bit, i) => {
+        if (!(st.param & bit)) return
+        ctx.fillStyle = STATIONS[order[i]!].color
+        roundRect(ctx, b.x + T * 0.08 + k * T * 0.095, b.y + T * 0.42, T * 0.065, T * 0.065, 2)
+        ctx.fill()
+        k++
       })
     }
     if (needsCrew) {
       ctx.fillStyle = COLORS.fail
-      ctx.font = `600 ${Math.round(T * 0.13)}px system-ui, sans-serif`
-      ctx.fillText("no crew", b.x + T * 0.08, b.y + T * 0.38)
+      ctx.font = `560 ${Math.max(8, Math.round(T * 0.105))}px ${FONT_SANS}`
+      ctx.textBaseline = "alphabetic"
+      ctx.fillText("no crew", b.x + T * 0.08, b.y + T * 0.55)
     }
     // ports
-    const ports: ReadonlyArray<0 | 1> = st.kind === Flow.Kind.check ? [0, 1] : st.kind === Flow.Kind.deploy ? [1] : st.kind === Flow.Kind.discard ? [] : [0]
-    for (const p of ports) {
+    for (const p of portsOf(st.kind)) {
       const [x, y] = portPoint(b, p)
+      const pr = Math.max(3.2, T * 0.052)
       ctx.beginPath()
-      ctx.arc(x, y, Math.max(3, T * 0.06), 0, Math.PI * 2)
+      ctx.arc(x, y, pr + 2, 0, Math.PI * 2)
       ctx.fillStyle = COLORS.bg
       ctx.fill()
-      ctx.lineWidth = 2
+      ctx.beginPath()
+      ctx.arc(x, y, pr, 0, Math.PI * 2)
+      ctx.fillStyle = tint(p === 0 ? COLORS.pass : COLORS.fail, 0.18)
+      ctx.fill()
+      ctx.lineWidth = 1.5
       ctx.strokeStyle = p === 0 ? COLORS.pass : COLORS.fail
       ctx.stroke()
     }
     if (m.type !== "inbox") {
       const [x, y] = inputPoint(b)
       ctx.beginPath()
-      ctx.moveTo(x - 1, y - T * 0.06)
-      ctx.lineTo(x + T * 0.05, y)
-      ctx.lineTo(x - 1, y + T * 0.06)
-      ctx.fillStyle = COLORS.dim
+      ctx.moveTo(x - 1, y - T * 0.045)
+      ctx.lineTo(x + T * 0.04, y)
+      ctx.lineTo(x - 1, y + T * 0.045)
+      ctx.fillStyle = COLORS.faint
       ctx.fill()
     }
   }
@@ -285,17 +331,24 @@ export const draw = (ctx: CanvasRenderingContext2D, g: Geometry, v: View): void 
   const now = locations(flow)
   const before = prevFlow ? locations(prevFlow) : new Map<number, Loc>()
   const a = ease(Math.max(0, Math.min(1, v.alpha)))
-  const r = Math.max(3, T * 0.055)
+  const r = Math.max(2.8, T * 0.048)
   const typeOf = new Map(machines.map((m) => [m.id, m.type]))
   const drawItem = (x: number, y: number, j: Job | undefined, passed: number, alpha: number, scale: number) => {
     ctx.globalAlpha = alpha
+    const c = kindColor(j)
+    ctx.beginPath()
+    ctx.arc(x, y, r * scale + 2.5, 0, Math.PI * 2)
+    ctx.fillStyle = tint(c, 0.16)
+    ctx.fill()
     ctx.beginPath()
     ctx.arc(x, y, r * scale, 0, Math.PI * 2)
-    ctx.fillStyle = kindColor(j)
+    ctx.fillStyle = c
     ctx.fill()
     const known = j ? j.known[0] + j.known[1] + j.known[2] + j.known[3] : 0
     if (known > 0 || passed > 0) {
-      ctx.lineWidth = 2
+      ctx.beginPath()
+      ctx.arc(x, y, r * scale + 2.2, 0, Math.PI * 2)
+      ctx.lineWidth = 1.5
       ctx.strokeStyle = known > 0 ? COLORS.fail : COLORS.pass
       ctx.stroke()
     }
@@ -317,10 +370,12 @@ export const draw = (ctx: CanvasRenderingContext2D, g: Geometry, v: View): void 
         const total = Math.max(1, workFor(type, j, v.game.techs as ReadonlyArray<Tech>))
         const done = 1 - Math.min(1, j.work / total)
         ctx.beginPath()
-        ctx.arc(x1, y1, r + 3, -Math.PI / 2, -Math.PI / 2 + done * Math.PI * 2)
-        ctx.strokeStyle = "rgba(226,232,240,0.8)"
-        ctx.lineWidth = 1.5
+        ctx.arc(x1, y1, r + 4.5, -Math.PI / 2, -Math.PI / 2 + done * Math.PI * 2)
+        ctx.strokeStyle = "rgba(247,248,248,0.75)"
+        ctx.lineWidth = 1.4
+        ctx.lineCap = "round"
         ctx.stroke()
+        ctx.lineCap = "butt"
       }
     }
   }
@@ -337,16 +392,21 @@ export const draw = (ctx: CanvasRenderingContext2D, g: Geometry, v: View): void 
   if (v.tool.kind === "build" && v.hover) {
     const b = boxOf(g, v.hover)
     const free = !machines.some((m) => m.x === v.hover!.x && m.y === v.hover!.y)
-    ctx.globalAlpha = 0.55
-    ctx.fillStyle = free ? STATIONS[v.tool.type].color : COLORS.fail
-    roundRect(ctx, b.x, b.y, b.w, b.h, T * 0.12)
+    const c = free ? STATIONS[v.tool.type].color : COLORS.fail
+    ctx.fillStyle = tint(c, 0.1)
+    roundRect(ctx, b.x, b.y, b.w, b.h, R)
     ctx.fill()
-    ctx.globalAlpha = 1
-    ctx.fillStyle = COLORS.bg
-    ctx.font = `700 ${Math.round(T * 0.22)}px "JetBrains Mono", ui-monospace, monospace`
+    ctx.strokeStyle = tint(c, 0.7)
+    ctx.lineWidth = 1.2
+    ctx.setLineDash([5, 4])
+    roundRect(ctx, b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1, R)
+    ctx.stroke()
+    ctx.setLineDash([])
+    ctx.fillStyle = c
+    ctx.font = `650 ${Math.round(T * 0.16)}px ${FONT_MONO}`
     ctx.textAlign = "center"
     ctx.textBaseline = "middle"
-    ctx.fillText(STATIONS[v.tool.type].glyph, b.cx, b.cy)
+    ctx.fillText(free ? STATIONS[v.tool.type].glyph : "×", b.cx, b.cy)
     ctx.textAlign = "left"
   }
 
@@ -354,12 +414,19 @@ export const draw = (ctx: CanvasRenderingContext2D, g: Geometry, v: View): void 
   if (v.drag) {
     const a0 = boxes.get(v.drag.from)
     if (a0) {
-      ctx.strokeStyle = v.drag.port === 0 ? COLORS.pass : COLORS.fail
-      ctx.lineWidth = 2.5
-      ctx.setLineDash([6, 4])
+      const c = v.drag.port === 0 ? COLORS.pass : COLORS.fail
+      ctx.strokeStyle = c
+      ctx.lineWidth = 2
+      ctx.lineCap = "round"
+      ctx.setLineDash([5, 5])
       belt(ctx, portPoint(a0, v.drag.port), v.drag.port, [v.drag.px, v.drag.py], T)
       ctx.stroke()
       ctx.setLineDash([])
+      ctx.beginPath()
+      ctx.arc(v.drag.px, v.drag.py, 4, 0, Math.PI * 2)
+      ctx.fillStyle = c
+      ctx.fill()
+      ctx.lineCap = "butt"
     }
   }
 }
