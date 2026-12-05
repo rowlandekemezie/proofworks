@@ -11,6 +11,9 @@ import { freshSeed, now, todayUtc } from "../effects.ts"
 import { LAB_STAGES, LAB_TICKS, catchRates, combinedCatch, dominators, frontier, labFocus, labFrames, labName, labResult, verdict, type Focus, type LabResult } from "../lab.ts"
 import { nextUnplayed, type Ev } from "../machine.ts"
 import { draw, panGeometry } from "../render.ts"
+import { showcasePose } from "../camera.ts"
+import { buildScene } from "../scene.ts"
+import type { Stage } from "../stage3d.ts"
 import { Avatar, Glyph, Kbd, fixed, money, pct } from "./common.tsx"
 import { useSel, useSend } from "./ctx.ts"
 import { Icon, LogoMark, StatusIcon, type IconName } from "./icons.tsx"
@@ -48,37 +51,48 @@ function KernelCanvas({ frames, focus, tickMs, holdMs = 0, minTile = 30, selecte
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     const canvas = ref.current
-    const ctx = canvas?.getContext("2d")
-    if (!canvas || !ctx || frames.length === 0) return
+    if (!canvas || frames.length === 0) return
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches
     const start = now()
+    // effect-local: the drawing surface (WebGL, or 2D when that is missing) and the loop
+    let stage: Stage | null = null
+    let flat: CanvasRenderingContext2D | null = null
+    let disposed = false
     let handle = 0
     let shown = -1
     let visible = true
+    let vp = { w: 1, h: 1 }
     const fit = () => {
       const r = canvas.getBoundingClientRect()
       const dpr = Math.min(2, window.devicePixelRatio || 1)
-      canvas.width = Math.max(1, Math.round(r.width * dpr))
-      canvas.height = Math.max(1, Math.round(r.height * dpr))
+      vp = { w: Math.max(1, r.width), h: Math.max(1, r.height) }
+      if (stage) stage.resize(vp.w, vp.h, dpr)
+      else if (flat) {
+        canvas.width = Math.max(1, Math.round(r.width * dpr))
+        canvas.height = Math.max(1, Math.round(r.height * dpr))
+      }
     }
     const paint = () => {
       handle = 0
-      const r = canvas.getBoundingClientRect()
       const ms = now() - start
+      const t = still ? 0 : ms / 1000
       const { index, alpha } = still ? { index: frames.length - 1, alpha: 1 } : playhead(ms, frames.length, tickMs, holdMs)
-      const dpr = canvas.width / Math.max(1, r.width)
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-      draw(ctx, panGeometry(r.width, r.height, focus, still ? 0 : ms / 1000, minTile), {
+      const view = {
         game: frames[index]!,
         prev: index > 0 ? frames[index - 1]! : null,
         alpha,
-        time: ms / 1000,
+        time: t,
         tool: { kind: "select" },
         hover: null,
         selected,
         drag: null,
         ghost: null,
-      })
+      } as const
+      if (stage) stage.render(buildScene(view, still), showcasePose(focus, vp, t, { yaw: -0.36, pitch: 0.74, minTile: minTile * 0.72 }), t)
+      else if (flat) {
+        flat.setTransform(canvas.width / vp.w, 0, 0, canvas.height / vp.h, 0, 0)
+        draw(flat, panGeometry(vp.w, vp.h, focus, t, minTile), view)
+      }
       if (index !== shown && hud && hudRoot?.current) {
         shown = index
         const values = hud(frames[index]!)
@@ -89,25 +103,43 @@ function KernelCanvas({ frames, focus, tickMs, holdMs = 0, minTile = 30, selecte
       }
       if (!still && visible) handle = requestAnimationFrame(paint)
     }
+    const begin = () => {
+      if (disposed) return
+      fit()
+      canvas.classList.add("ready")
+      if (handle === 0) handle = requestAnimationFrame(paint)
+    }
     const ro = new ResizeObserver(() => {
       fit()
-      if (still || !visible) paint()
+      if ((still || !visible) && handle === 0 && (stage || flat)) paint()
     })
     ro.observe(canvas)
     const io = new IntersectionObserver((entries) => {
       visible = entries.at(-1)?.isIntersecting ?? true
-      if (visible && handle === 0 && !still) handle = requestAnimationFrame(paint)
+      if (visible && handle === 0 && !still && (stage || flat)) handle = requestAnimationFrame(paint)
     })
     io.observe(canvas)
-    fit()
-    handle = requestAnimationFrame(paint)
+    import("../stage3d.ts")
+      .then(({ createStage }) => {
+        if (disposed) return
+        stage = createStage(canvas)
+        if (!stage) flat = canvas.getContext("2d")
+        begin()
+      })
+      .catch(() => {
+        if (disposed) return
+        flat = canvas.getContext("2d")
+        begin()
+      })
     return () => {
+      disposed = true
       cancelAnimationFrame(handle)
       ro.disconnect()
       io.disconnect()
+      stage?.dispose()
     }
   }, [frames, focus, tickMs, holdMs, minTile, selected, hud, hudRoot])
-  return <canvas ref={ref} role="img" aria-label={label} />
+  return <canvas ref={ref} className="kc" role="img" aria-label={label} />
 }
 
 // ================================================================ hero

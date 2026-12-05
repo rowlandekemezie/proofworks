@@ -24,6 +24,7 @@ import {
 } from "@proofworks/kernel"
 import type { BoardView, Daily, SubmitResult } from "@proofworks/api"
 import { api } from "./api.ts"
+import { clampPose, validPose, type Pose } from "./camera.ts"
 import { clockEffect, yieldToBrowser } from "./effects.ts"
 import { ALL_MASKS, labResult, type LabResult } from "./lab.ts"
 import { loadProfile, saveProfile, type Profile } from "./storage.ts"
@@ -31,7 +32,10 @@ import type { VerifyResult } from "./verify.ts"
 import { runVerify } from "./verify.ts"
 
 export type Tool = { readonly kind: "select" } | { readonly kind: "build"; readonly type: StationType }
-export type Drag = { readonly from: number; readonly port: 0 | 1; readonly px: number; readonly py: number } | null
+/** A link being dragged out of a port; (x, y) is the free end on the floor, in tiles. */
+export type Drag = { readonly from: number; readonly port: 0 | 1; readonly x: number; readonly y: number } | null
+/** How the floor is drawn. */
+export type ViewMode = "3d" | "2d"
 export type Tone = "info" | "good" | "bad"
 export interface Toast {
   readonly id: number
@@ -105,6 +109,9 @@ export interface Ctx {
   readonly palette: PaletteCtx
   readonly sheet: Sheet | null
   readonly lab: LabCtx
+  /** The 3D floor camera; null means "fit the floor to the screen". */
+  readonly camera: Pose | null
+  readonly view: ViewMode
 }
 
 export type Ev =
@@ -126,6 +133,8 @@ export type Ev =
   | { type: "SELECT"; id: number | null }
   | { type: "HOVER"; tile: { x: number; y: number } | null }
   | { type: "DRAG"; drag: Drag }
+  | { type: "CAMERA"; pose: Pose | null }
+  | { type: "VIEW"; view: ViewMode }
   | { type: "PANEL"; panel: Panel }
   | { type: "TOAST.DISMISS"; id: number }
   | { type: "TOAST.EXPIRE"; now: number }
@@ -228,6 +237,7 @@ const freshGame = (scenario: ScenarioId, seed: number, at: number): Partial<Ctx>
   submit: { status: "idle", result: null, error: null },
   watch: null,
   sheet: null,
+  camera: null,
 })
 
 const replayOf = (c: Ctx): Replay => ({ v: 1, scenario: c.game!.scenario, seed: c.game!.seed, log: c.log })
@@ -303,6 +313,8 @@ export const appMachine = setup({
     palette: { open: false, query: "", index: 0 },
     sheet: null,
     lab: { mask: 7, results: null },
+    camera: null,
+    view: "3d",
   },
   invoke: { src: "toastClock" },
   on: {
@@ -312,6 +324,8 @@ export const appMachine = setup({
     "PALETTE.CLOSE": { actions: assign({ palette: { open: false, query: "", index: 0 } }) },
     "PALETTE.QUERY": { actions: assign({ palette: ({ context, event }) => ({ ...context.palette, query: event.query.slice(0, 80), index: 0 }) }) },
     SHEET: { actions: assign({ sheet: ({ event }) => event.sheet }) },
+    CAMERA: { actions: assign({ camera: ({ context, event }) => (event.pose === null ? null : validPose(event.pose) ? clampPose(event.pose) : context.camera) }) },
+    VIEW: { actions: assign({ view: ({ event }) => (event.view === "2d" ? "2d" : "3d"), camera: null, drag: null }) },
     "LAB.SET": { actions: assign({ lab: ({ context, event }) => ({ ...context.lab, mask: Math.max(0, Math.min(15, Math.floor(event.mask))) }) }) },
     "PALETTE.MOVE": { actions: assign({ palette: ({ context, event }) => ({ ...context.palette, index: Math.max(0, Math.floor(event.index)) }) }) },
     RENAME: {

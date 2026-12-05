@@ -70,12 +70,14 @@ Every test is a fast-check property over generated inputs. For example:
 - **lessons**: checkers accept the reference answers and reject arbitrary strings; the Forge is sound (everything it proves is a tautology); the race-condition lesson's model checker returns shortest counterexamples, and only the real fixes survive it.
 - **server**: the leaderboard is idempotent per run id, best score = max, and the incremental board always equals a declarative top-K (the same rules as `Leaderboard.tla`); the router is total.
 - **web**: any sequence of UI events keeps the app consistent, replays its own command log exactly, and survives a JSON round trip.
+- **3D floor**: the floor point under a finger stays under it through pans, pinches and twists; no gesture sequence leaves the camera's limits; the fitted camera always shows the whole factory; between two ticks every item starts where it was and ends where it is; tapping a machine or port picks exactly that machine or port.
 
 A mutation spot check: breaking one line of `flow.ts` (dev forgetting to reset an item's verification bits) is caught by both game-trace properties.
 
 ### No implicit state
 
 - All client state, game and UI alike, lives in one XState v5 machine (`packages/web/src/machine.ts`). React components select from it and send events. `useState` is banned.
+- The 3D camera is data too: a pose (target, yaw, pitch, distance) in the machine, changed only by `CAMERA` events. Projection, picking and every gesture are pure functions in `camera.ts`; `scene.ts` turns a snapshot into a scene description; the three.js adapter (`stage3d.ts`) only copies that onto meshes, so any frame can be redrawn from state.
 - The kernel is pure: `step(state, command) → state`. Randomness is a seed carried in the state; time arrives as event data.
 - Clocks, randomness, storage, timers and `fetch` are allowed only in named edge modules (`effects.ts`, `api.ts`, the verify Web Worker, the server entry). `pnpm lint:state` enforces this. It also bans module-level `let`/`var`.
 - The server does not trust submitted scores. It re-simulates the replay with the same kernel, rejects any illegal command, and computes the score itself.
@@ -86,7 +88,7 @@ A mutation spot check: breaking one line of `flow.ts` (dev forgetting to reset a
 SEMANTICS.md            the flow contract
 packages/kernel         pure game: flow core, economy, scenarios, lessons, model checker, prover
 packages/api            Effect Schema wire types shared by client and server
-packages/web            Vite + React view, XState app machine, canvas renderer
+packages/web            Vite + React view, XState app machine, 3D floor (three.js) with a 2D canvas fallback
 packages/server         Effect worker + Durable Object leaderboard (Alchemy)
 proofs/                 Lean 4 model, proofs, flowcheck oracle, differential test
 spec/tla/               TLA+ specs and TLC configurations

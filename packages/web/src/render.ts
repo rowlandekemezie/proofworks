@@ -50,6 +50,9 @@ export const panGeometry = (
   return focusGeometry(width, height, x0, f.y0, x0 + vw, f.y1)
 }
 
+/** A pixel as a fractional position on the grid, in tiles. */
+export const toTiles = (g: Geometry, px: number, py: number): { x: number; y: number } => ({ x: (px - g.ox) / g.tile, y: (py - g.oy) / g.tile })
+
 export const tileAt = (g: Geometry, px: number, py: number): { x: number; y: number } | null => {
   const x = Math.floor((px - g.ox) / g.tile)
   const y = Math.floor((py - g.oy) / g.tile)
@@ -442,11 +445,12 @@ export const draw = (ctx: CanvasRenderingContext2D, g: Geometry, v: View): void 
       ctx.lineWidth = 2
       ctx.lineCap = "round"
       ctx.setLineDash([5, 5])
-      belt(ctx, portPoint(a0, v.drag.port), v.drag.port, [v.drag.px, v.drag.py], T)
+      const end = [g.ox + v.drag.x * T, g.oy + v.drag.y * T] as const
+      belt(ctx, portPoint(a0, v.drag.port), v.drag.port, end, T)
       ctx.stroke()
       ctx.setLineDash([])
       ctx.beginPath()
-      ctx.arc(v.drag.px, v.drag.py, 4, 0, Math.PI * 2)
+      ctx.arc(end[0], end[1], 4, 0, Math.PI * 2)
       ctx.fillStyle = c
       ctx.fill()
       ctx.lineCap = "butt"

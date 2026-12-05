@@ -13,6 +13,7 @@ import type { Profile } from "../src/storage.ts"
 import type { BoardView, SubmitResult } from "@proofworks/api"
 import type { VerifyResult } from "../src/verify.ts"
 import type { LabResult } from "../src/lab.ts"
+import { LIMITS } from "../src/camera.ts"
 import { ANSWERS } from "../../kernel/test/answers.ts"
 import { command, seed } from "../../kernel/test/arbitraries.ts"
 
@@ -74,6 +75,9 @@ function uiEvent(): fc.Arbitrary<Ev> {
   return fc.oneof(
     fc.constantFrom<Ev>({ type: "SHEET", sheet: "build" }, { type: "SHEET", sheet: "activity" }, { type: "SHEET", sheet: "panel" }, { type: "SHEET", sheet: null }),
     fc.integer({ min: -3, max: 40 }).map((mask): Ev => ({ type: "LAB.SET", mask })),
+    fc.constantFrom<Ev>({ type: "VIEW", view: "2d" }, { type: "VIEW", view: "3d" }),
+    fc.option(fc.record({ tx: fc.double(), tz: fc.double(), yaw: fc.double(), pitch: fc.double(), dist: fc.double() }), { nil: null }).map((pose): Ev => ({ type: "CAMERA", pose })),
+    fc.option(fc.record({ from: fc.nat({ max: 12 }), port: fc.constantFrom<0 | 1>(0, 1), x: fc.double({ min: -2, max: 18, noNaN: true }).map((v) => v + 0), y: fc.double({ min: -2, max: 12, noNaN: true }).map((v) => v + 0) }), { nil: null }).map((drag): Ev => ({ type: "DRAG", drag })),
   )
 }
 
@@ -165,7 +169,7 @@ describe("app machine", () => {
     )
   })
 
-  it("palette, sheet and lab events are pure UI: they change nothing but their own slice", async () => {
+  it("palette, sheet, lab, camera and view events are pure UI: they change nothing but their own slice", async () => {
     await fc.assert(
       fc.asyncProperty(scenario, seed, fc.array(event, { maxLength: 30 }), fc.array(fc.oneof(paletteEvent(), uiEvent()), { minLength: 1, maxLength: 20 }), async (sc, sd, events, pal) => {
         const actor = await play(sc, sd, events)
@@ -173,7 +177,13 @@ describe("app machine", () => {
         for (const e of pal) actor.send(e)
         const after = actor.getSnapshot()
         expect(after.value).toEqual(before.value)
-        expect({ ...after.context, palette: null, sheet: null, lab: null }).toEqual({ ...before.context, palette: null, sheet: null, lab: null })
+        const ui = { palette: null, sheet: null, lab: null, camera: null, view: null, drag: null }
+        expect({ ...after.context, ...ui }).toEqual({ ...before.context, ...ui })
+        const cam = after.context.camera
+        if (cam) {
+          expect(Object.values(cam).every(Number.isFinite)).toBe(true)
+          expect(cam.pitch >= LIMITS.pitchMin && cam.pitch <= LIMITS.pitchMax && cam.dist >= LIMITS.distMin && cam.dist <= LIMITS.distMax).toBe(true)
+        }
         expect(after.context.lab.mask >= 0 && after.context.lab.mask <= 15 && Number.isInteger(after.context.lab.mask)).toBe(true)
         expect(after.context.palette.query.length).toBeLessThanOrEqual(80)
         expect(Number.isInteger(after.context.palette.index) && after.context.palette.index >= 0).toBe(true)

@@ -383,6 +383,18 @@ body:has(.app) { overflow: hidden; }
 .floor-scroll::-webkit-scrollbar { display: none; }
 /* On phones the floor is larger than the screen and pans natively; taps build and select. */
 .floor canvas { display: block; width: max(100%, 704px); height: max(100%, 440px); touch-action: pan-x pan-y; }
+.floor.gl .floor-scroll { overflow: hidden; }
+.floor canvas.gl { width: 100%; height: 100%; touch-action: none; opacity: 0; transition: opacity 0.35s var(--ease); cursor: grab; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.floor canvas.gl.ready { opacity: 1; }
+.floor-tools { position: absolute; right: 10px; bottom: 10px; z-index: 3; display: flex; align-items: center; gap: 6px; }
+.floor-tools .seg { background: rgba(21, 22, 25, 0.88); backdrop-filter: blur(8px); }
+.floor-tools .seg button { height: 30px; }
+.tool-btn { width: 36px; height: 36px; border-radius: var(--r-md); border: 1px solid var(--line); background: rgba(21, 22, 25, 0.88); backdrop-filter: blur(8px); color: var(--text-2); display: grid; place-items: center; padding: 0; }
+.tool-btn:hover:not(:disabled) { color: var(--text); background: var(--bg-4); }
+.tool-btn:disabled { opacity: 0.35; }
+.gesture-hint { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 2; pointer-events: none; max-width: calc(100% - 20px); padding: 6px 12px; border-radius: 999px; background: rgba(21, 22, 25, 0.8); backdrop-filter: blur(8px); color: var(--dim); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; animation: rise 0.3s var(--ease); }
+.gesture-hint .fine { display: none; }
+@media (hover: hover) and (pointer: fine) { .gesture-hint .fine { display: inline; } .gesture-hint .coarse { display: none; } }
 .floor-hud { position: absolute; left: 10px; bottom: 10px; display: flex; gap: 6px; pointer-events: none; z-index: 2; }
 .floor-hud .chip { background: rgba(15, 16, 18, 0.85); backdrop-filter: blur(6px); }
 .build-hint {
@@ -662,6 +674,8 @@ body:has(.app) { overflow: hidden; }
 .frame .f-top .dots i { width: 9px; height: 9px; border-radius: 50%; background: var(--line-3); display: block; }
 .frame .f-canvas { position: relative; aspect-ratio: 16 / 10; }
 .frame canvas, .lab-canvas canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+canvas.kc { opacity: 0; transition: opacity 0.5s var(--ease); }
+canvas.kc.ready { opacity: 1; }
 .f-stats { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--line); }
 .f-stats > div { padding: 10px 12px; }
 .f-stats > div + div { border-left: 1px solid var(--line); }
