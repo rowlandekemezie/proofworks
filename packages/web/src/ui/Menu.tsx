@@ -1,14 +1,16 @@
 /**
- * The landing page. Everything on it is derived from the profile in the
- * machine context and from constants; the hero canvas paints a precomputed
- * kernel run, picking the frame from the clock at paint time.
+ * The landing page, phone first. Everything on it is derived from the
+ * machine context (profile, Pipeline Lab mask and results) and from kernel
+ * constants. The two canvases paint precomputed kernel runs, choosing the
+ * frame from the clock at paint time; nothing here holds state of its own.
  */
-import { useEffect, useMemo, useRef, type ReactNode } from "react"
-import { CAMPAIGN, LESSONS_META, SCENARIOS, STATIONS, audit, dora, type ScenarioId, type State } from "./kernel.ts"
-import { DEMO_FOCUS, demoAt, demoFrames } from "../demo.ts"
+import { useEffect, useMemo, useRef, type ReactNode, type RefObject } from "react"
+import { CAMPAIGN, DEFECT_NAMES, DETECTION, LESSONS_META, SCENARIOS, STATIONS, dora, type ScenarioId, type State } from "./kernel.ts"
+import { DEMO_FOCUS, demoFrames, playhead } from "../demo.ts"
 import { freshSeed, now, todayUtc } from "../effects.ts"
+import { LAB_STAGES, LAB_TICKS, catchRates, combinedCatch, dominators, frontier, labFocus, labFrames, labName, labResult, verdict, type Focus, type LabResult } from "../lab.ts"
 import { nextUnplayed, type Ev } from "../machine.ts"
-import { draw, focusGeometry } from "../render.ts"
+import { draw, panGeometry } from "../render.ts"
 import { Avatar, Glyph, Kbd, fixed, money, pct } from "./common.tsx"
 import { useSel, useSend } from "./ctx.ts"
 import { Icon, LogoMark, StatusIcon, type IconName } from "./icons.tsx"
@@ -21,50 +23,105 @@ const fmtDate = (iso: string): string => {
 
 const play = (id: ScenarioId): Ev => ({ type: "PLAY", scenario: id, seed: freshSeed(), at: now() })
 
-// ========================================================== hero demo
+// ======================================================= kernel canvas
 
-function DemoCanvas({ frames }: { frames: ReadonlyArray<State> }) {
+/** Live read-outs next to a canvas: `[data-hud=key]` elements get `hud(frame)[key]`. */
+type Hud = (s: State) => Readonly<Record<string, string>>
+
+interface KernelCanvasProps {
+  readonly frames: ReadonlyArray<State>
+  readonly focus: Focus
+  readonly tickMs: number
+  readonly holdMs?: number
+  readonly minTile?: number
+  readonly selected?: number | null
+  readonly label: string
+  readonly hud?: Hud
+  readonly hudRoot?: RefObject<HTMLElement | null>
+}
+
+/**
+ * Paints a kernel run. The frame, the in-between fraction and the camera are
+ * pure functions of time since mount; painting stops while offscreen.
+ */
+function KernelCanvas({ frames, focus, tickMs, holdMs = 0, minTile = 30, selected = null, label, hud, hudRoot }: KernelCanvasProps) {
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     const canvas = ref.current
     const ctx = canvas?.getContext("2d")
     if (!canvas || !ctx || frames.length === 0) return
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    const start = now()
+    let handle = 0
+    let shown = -1
+    let visible = true
     const fit = () => {
       const r = canvas.getBoundingClientRect()
       const dpr = Math.min(2, window.devicePixelRatio || 1)
       canvas.width = Math.max(1, Math.round(r.width * dpr))
       canvas.height = Math.max(1, Math.round(r.height * dpr))
     }
-    const ro = new ResizeObserver(fit)
-    ro.observe(canvas)
-    fit()
     const paint = () => {
+      handle = 0
       const r = canvas.getBoundingClientRect()
-      const t = still ? (frames.length - 1) * 420 : now()
-      const { index, alpha } = demoAt(t, frames.length)
+      const ms = now() - start
+      const { index, alpha } = still ? { index: frames.length - 1, alpha: 1 } : playhead(ms, frames.length, tickMs, holdMs)
       const dpr = canvas.width / Math.max(1, r.width)
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-      draw(ctx, focusGeometry(r.width, r.height, DEMO_FOCUS.x0, DEMO_FOCUS.y0, DEMO_FOCUS.x1, DEMO_FOCUS.y1), {
+      draw(ctx, panGeometry(r.width, r.height, focus, still ? 0 : ms / 1000, minTile), {
         game: frames[index]!,
         prev: index > 0 ? frames[index - 1]! : null,
-        alpha: still ? 1 : alpha,
-        time: t / 1000,
+        alpha,
+        time: ms / 1000,
         tool: { kind: "select" },
         hover: null,
-        selected: 2,
+        selected,
         drag: null,
         ghost: null,
       })
-      if (!still) handle = requestAnimationFrame(paint)
+      if (index !== shown && hud && hudRoot?.current) {
+        shown = index
+        const values = hud(frames[index]!)
+        hudRoot.current.querySelectorAll<HTMLElement>("[data-hud]").forEach((el) => {
+          const v = values[el.dataset["hud"] ?? ""]
+          if (v !== undefined && el.textContent !== v) el.textContent = v
+        })
+      }
+      if (!still && visible) handle = requestAnimationFrame(paint)
     }
-    let handle = requestAnimationFrame(paint)
+    const ro = new ResizeObserver(() => {
+      fit()
+      if (still || !visible) paint()
+    })
+    ro.observe(canvas)
+    const io = new IntersectionObserver((entries) => {
+      visible = entries.at(-1)?.isIntersecting ?? true
+      if (visible && handle === 0 && !still) handle = requestAnimationFrame(paint)
+    })
+    io.observe(canvas)
+    fit()
+    handle = requestAnimationFrame(paint)
     return () => {
       cancelAnimationFrame(handle)
       ro.disconnect()
+      io.disconnect()
     }
-  }, [frames])
-  return <canvas ref={ref} aria-label="A sample factory running: spec, dev, unit tests, property tests, model checking and a ship gate" />
+  }, [frames, focus, tickMs, holdMs, minTile, selected, hud, hudRoot])
+  return <canvas ref={ref} role="img" aria-label={label} />
+}
+
+// ================================================================ hero
+
+const heroHud: Hud = (s) => {
+  const d = dora(s)
+  return {
+    tick: String(s.tick),
+    shipped: String(s.stats.shipped),
+    lead: fixed(d.leadTime, 0),
+    cfr: pct(d.changeFailureRate),
+    cash: money(s.cash),
+    incidents: String(s.incidents.length),
+  }
 }
 
 function FakeNav({ icon, children, on, lead }: { icon?: IconName; children: ReactNode; on?: boolean; lead?: ReactNode }) {
@@ -77,19 +134,14 @@ function FakeNav({ icon, children, on, lead }: { icon?: IconName; children: Reac
 }
 
 function HeroFrame() {
-  const frames = useMemo(() => demoFrames(), [])
-  const last = frames.at(-1)
-  const d = last ? dora(last) : null
-  // computed from the demo run itself, not written by hand
-  const goals: ReadonlyArray<readonly [string, boolean]> = [
-    ["Ship 12 items", (last?.stats.shipped ?? 0) >= 12],
-    ["Every invariant holds", last !== undefined && audit(last).length === 0],
-    ["Lead time under 60 ticks", d?.leadTime !== null && d?.leadTime !== undefined && d.leadTime < 60],
-  ]
+  const frames = useMemo(() => demoFrames(140, 320), [])
+  const root = useRef<HTMLDivElement>(null)
+  const first = frames[0] ? heroHud(frames[0]) : {}
+  const v = (key: string) => <span data-hud={key}>{first[key] ?? "–"}</span>
   return (
-    <div className="frame-wrap" aria-hidden="true">
-      <div className="frame">
-        <div className="f-side">
+    <div className="frame-wrap">
+      <div className="frame" ref={root}>
+        <div className="f-side" aria-hidden="true">
           <div className="ws" style={{ marginBottom: 8 }}>
             <LogoMark size={18} />
             <span>Proofworks</span>
@@ -104,20 +156,35 @@ function HeroFrame() {
           ))}
         </div>
         <div className="f-main">
-          <div className="f-top">
-            <Icon name="box" size={14} />
+          <div className="f-top" aria-hidden="true">
+            <span className="dots only-md"><i /><i /><i /></span>
+            <span className="hide-md"><Icon name="box" size={14} /></span>
             <span>Sandbox</span>
             <Icon name="chevronRight" size={12} />
-            <span className="here-title" style={{ color: "var(--text)", fontWeight: 560 }}>Six-stage pipeline</span>
-            <span className="chip accent"><span className="dot" style={{ background: "var(--accent-hi)" }} />Running</span>
+            <span style={{ color: "var(--text)", fontWeight: 560, overflow: "hidden", textOverflow: "ellipsis" }}>Six-stage pipeline</span>
             <span className="grow" />
-            <span className="chip good"><Icon name="shieldCheck" size={12} />Invariants hold</span>
+            <span className="chip accent"><span className="dot live" style={{ background: "var(--accent-hi)" }} />Live</span>
+            <span className="chip good hide-sm"><Icon name="shieldCheck" size={12} />Invariants hold</span>
           </div>
           <div className="f-canvas">
-            <DemoCanvas frames={frames} />
+            <KernelCanvas
+              frames={frames}
+              focus={DEMO_FOCUS}
+              tickMs={320}
+              minTile={50}
+              selected={2}
+              hud={heroHud}
+              hudRoot={root}
+              label="A factory running in the real game kernel: spec, dev, unit tests, property tests and model checking feed a ship gate, with failures sent back to dev"
+            />
+          </div>
+          <div className="f-stats" aria-label="live metrics">
+            <div><div className="v">{v("shipped")}</div><div className="k">shipped</div></div>
+            <div><div className="v">{v("lead")}</div><div className="k">lead time</div></div>
+            <div><div className="v">{v("cfr")}</div><div className="k">change failure</div></div>
           </div>
         </div>
-        <div className="f-panel">
+        <div className="f-panel" aria-hidden="true">
           <span className="label">Ship Gate #2</span>
           <div className="gate-bits">
             {(["unit", "prop", "model"] as const).map((t) => (
@@ -125,23 +192,283 @@ function HeroFrame() {
             ))}
             <span className="gate-bit"><span className="dot" style={{ background: "var(--line-3)" }} />{STATIONS.proof.name}</span>
           </div>
-          <span className="label" style={{ marginTop: 8 }}>DORA after {last?.tick ?? 0} ticks</span>
+          <span className="label" style={{ marginTop: 8 }}>DORA at tick {v("tick")}</span>
           <div className="tiles">
-            <div className="tile"><div className="v">{last?.stats.shipped ?? 0}</div><div className="k">shipped</div></div>
-            <div className="tile"><div className="v">{fixed(d?.leadTime ?? null)}</div><div className="k">lead time</div></div>
-            <div className="tile"><div className="v">{pct(d?.changeFailureRate ?? null)}</div><div className="k">change failure</div></div>
-            <div className="tile"><div className="v">{money(last?.cash ?? 0)}</div><div className="k">cash</div></div>
+            <div className="tile"><div className="v">{v("shipped")}</div><div className="k">shipped</div></div>
+            <div className="tile"><div className="v">{v("lead")}</div><div className="k">lead time</div></div>
+            <div className="tile"><div className="v">{v("cfr")}</div><div className="k">change failure</div></div>
+            <div className="tile"><div className="v">{v("cash")}</div><div className="k">cash</div></div>
           </div>
-          <span className="label" style={{ marginTop: 8 }}>Goals</span>
-          {goals.map(([label, ok]) => (
-            <div key={label} className={`goal${ok ? " done" : ""}`}>
-              <StatusIcon status={ok ? "done" : "active"} />
-              {label}
-            </div>
-          ))}
+          <span className="label" style={{ marginTop: 8 }}>Open incidents</span>
+          <div className="goal"><StatusIcon status="active" />{v("incidents")} in production</div>
         </div>
       </div>
     </div>
+  )
+}
+
+// ======================================================== pipeline lab
+
+const labHud: Hud = (s) => ({ tick: String(s.tick), shipped: String(s.stats.shipped), incidents: String(s.stats.incidents) })
+
+const STAGE_COPY: Readonly<Record<(typeof LAB_STAGES)[number]["type"], string>> = {
+  unit: "Example-based tests. Cheap, and good at shallow bugs.",
+  prop: "Thousands of generated inputs. Edge cases fall out.",
+  model: "Every interleaving of the design. Finds the races.",
+  proof: "Machine-checked. Near-total, but slow and costly.",
+}
+
+const signed = (n: number): string => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : "±0")
+
+function Res({ k, icon, v, d, goodWhen }: { k: string; icon: IconName; v: string; d: number | null; goodWhen: "up" | "down" }) {
+  const tone = d === null || Math.abs(d) < 0.5 ? "" : (d > 0) === (goodWhen === "up") ? " good" : " bad"
+  return (
+    <div className="res">
+      <div className="k"><Icon name={icon} size={13} />{k}</div>
+      <div className="v">{v}</div>
+      <div className={`delta${tone}`}>{d === null ? "baseline" : `${signed(Math.round(d))} vs none`}</div>
+    </div>
+  )
+}
+
+const niceMax = (v: number, step: number): number => Math.max(step, Math.ceil(v / step) * step)
+
+/** Every pipeline as one point: features shipped against incidents. Down and to the right is better. */
+function Frontier({ results, mask }: { results: ReadonlyArray<LabResult> | null; mask: number }) {
+  const send = useSend()
+  if (!results) {
+    return (
+      <div className="plot loading-plot" aria-busy="true">
+        <span className="row faint" style={{ fontSize: 12.5 }}><span className="spinner" />Simulating all 16 pipelines…</span>
+      </div>
+    )
+  }
+  const xMax = niceMax(Math.max(...results.map((r) => r.shipped)), 10)
+  const yMax = niceMax(Math.max(...results.map((r) => r.incidents)), 4)
+  const X = (r: LabResult) => (100 * r.shipped) / xMax
+  const Y = (r: LabResult) => (100 * r.incidents) / yMax
+  // pipelines with identical outcomes share one point
+  const keys = [...new Set(results.map((r) => `${r.shipped}:${r.incidents}`))]
+  const groups = keys.map((k) => results.filter((r) => `${r.shipped}:${r.incidents}` === k))
+  const line = frontier(results)
+  const sel = results.find((r) => r.mask === mask)
+  return (
+    <>
+      {sel && (
+        <div className="readout" aria-live="polite">
+          <i />
+          <b>{labName(mask)}</b>
+          <span>{sel.shipped} shipped · {sel.incidents} incident{sel.incidents === 1 ? "" : "s"}</span>
+        </div>
+      )}
+      <div className="plot">
+        {Array.from({ length: yMax / 4 + 1 }, (_, k) => k * 4).map((y) => (
+          <div key={`y${y}`} className="grid-y" style={{ bottom: `${(100 * y) / yMax}%` }}><span>{y}</span></div>
+        ))}
+        {Array.from({ length: xMax / 10 + 1 }, (_, k) => k * 10).map((x) => (
+          <div key={`x${x}`} className="grid-x" style={{ left: `${(100 * x) / xMax}%` }}><span>{x}</span></div>
+        ))}
+        <div className="axis-x" />
+        <div className="axis-y" />
+        <span className="lbl-y">incidents</span>
+        <span className="lbl-x">features shipped</span>
+        <span className="ideal"><span className="arr"><Icon name="arrowRight" size={12} /></span>better</span>
+        <svg className="frontier-line" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+          <polyline points={line.map((r) => `${X(r)},${100 - Y(r)}`).join(" ")} vectorEffect="non-scaling-stroke" />
+        </svg>
+        {groups.map((g) => {
+          const head = g[0]!
+          const on = g.some((r) => r.mask === mask)
+          const dominated = dominators(head, results).length > 0
+          const at = g.findIndex((r) => r.mask === mask)
+          const target = on ? g[(at + 1) % g.length]!.mask : head.mask
+          const x = X(head)
+          const y = Y(head)
+          const names = g.map((r) => labName(r.mask))
+          return (
+            <button
+              key={`${head.shipped}:${head.incidents}`}
+              className={`fpt${on ? " on" : ""}${dominated ? " dom" : ""}${x < 18 ? " edge-l" : x > 82 ? " edge-r" : ""}${y > 70 ? " low" : ""}`}
+              style={{ left: `${x}%`, bottom: `${y}%` }}
+              aria-pressed={on}
+              aria-label={`${names.join(" or ")}: ${head.shipped} shipped, ${head.incidents} incidents${dominated ? ", dominated" : ", on the frontier"}`}
+              onClick={() => send({ type: "LAB.SET", mask: target })}
+            >
+              <i />
+              <span className="tip" aria-hidden="true">
+                <b>{names.join(" · ")}</b>
+                {head.shipped} shipped · {head.incidents} incident{head.incidents === 1 ? "" : "s"}
+              </span>
+            </button>
+          )
+        })}
+      </div>
+      <div className="plot-legend" aria-hidden="true">
+        <span><i className="k-sel" />Your pipeline</span>
+        <span><i className="k-front" />On the frontier</span>
+        <span><i className="k-dom" />Dominated</span>
+      </div>
+      <table className="sr-only">
+        <caption>All 16 pipelines after {LAB_TICKS} ticks</caption>
+        <thead>
+          <tr><th>Pipeline</th><th>Shipped</th><th>Incidents</th><th>Escaped defects</th><th>Lead time</th></tr>
+        </thead>
+        <tbody>
+          {results.map((r) => (
+            <tr key={r.mask}><th>{labName(r.mask)}</th><td>{r.shipped}</td><td>{r.incidents}</td><td>{r.escaped}</td><td>{fixed(r.leadTime)}</td></tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  )
+}
+
+function Lab() {
+  const send = useSend()
+  const mask = useSel((s) => s.context.lab.mask)
+  const results = useSel((s) => s.context.lab.results)
+  const frames = useMemo(() => labFrames(mask), [mask])
+  const focus = useMemo(() => labFocus(mask), [mask])
+  const root = useRef<HTMLDivElement>(null)
+  const mine = labResult(mask, frames)
+  const base = results?.find((r) => r.mask === 0) ?? null
+  const delta = (f: (r: LabResult) => number | null): number | null => {
+    if (!base || mask === 0) return null
+    const a = f(mine)
+    const b = f(base)
+    return a === null || b === null ? null : a - b
+  }
+  const start = labHud(frames[0]!)
+  return (
+    <section className="band" id="lab">
+      <div className="band-head">
+        <div>
+          <div className="eyebrow"><Icon name="flask" size={14} />Pipeline Lab</div>
+          <h2 className="h2">
+            Every check is a trade. <span className="soft">Pick your pipeline and watch it run.</span>
+          </h2>
+          <p className="sub">
+            One contract, one seed, {LAB_TICKS} ticks, played by the real game kernel with every combination of verification stages. Toggle a stage to see what it
+            buys you and what it costs.
+          </p>
+        </div>
+      </div>
+      <div className="lab">
+        <div className="col-l">
+          <div className="lab-stages" role="group" aria-label="verification stages">
+            {LAB_STAGES.map((s) => {
+              const on = (mask & s.bit) !== 0
+              return (
+                <button key={s.type} className={`stage-toggle${on ? " on" : ""}`} aria-pressed={on} onClick={() => send({ type: "LAB.SET", mask: mask ^ s.bit })}>
+                  <Glyph type={s.type} size={24} />
+                  <span className="n">{STATIONS[s.type].name}</span>
+                  <span className="box"><Icon name="check" size={13} /></span>
+                  <span className="d">{STAGE_COPY[s.type]}</span>
+                </button>
+              )
+            })}
+          </div>
+          <div className="lab-card" ref={root}>
+            <div className="bar">
+              <span className="dot live" style={{ background: "var(--accent-hi)" }} />
+              <b>{labName(mask)}</b>
+              <span className="grow" />
+              <span className="hud" title="tick"><Icon name="clock" size={12} /><span data-hud="tick">{start["tick"]}</span></span>
+              <span className="hud" title="shipped"><Icon name="rocket" size={12} /><span data-hud="shipped">{start["shipped"]}</span></span>
+              <span className="hud" title="incidents"><Icon name="alert" size={12} /><span data-hud="incidents">{start["incidents"]}</span></span>
+            </div>
+            <div className="lab-canvas">
+              <KernelCanvas
+                frames={frames}
+                focus={focus}
+                tickMs={80}
+                holdMs={2400}
+                minTile={32}
+                hud={labHud}
+                hudRoot={root}
+                label={`The ${labName(mask)} pipeline running for ${LAB_TICKS} ticks`}
+              />
+            </div>
+            <div className="lab-results" aria-live="polite">
+              <Res k="Shipped" icon="rocket" v={String(mine.shipped)} d={delta((r) => r.shipped)} goodWhen="up" />
+              <Res k="Incidents" icon="alert" v={String(mine.incidents)} d={delta((r) => r.incidents)} goodWhen="down" />
+              <Res k="Escaped bugs" icon="eye" v={String(mine.escaped)} d={delta((r) => r.escaped)} goodWhen="down" />
+              <Res k="Lead time" icon="clock" v={fixed(mine.leadTime, 0)} d={delta((r) => r.leadTime)} goodWhen="down" />
+            </div>
+            <div className="verdict">
+              <Icon name="bulb" size={15} />
+              <span>{results ? verdict(mine, results) : "Simulating the other 15 pipelines to compare…"}</span>
+            </div>
+          </div>
+        </div>
+        <div className="col-r">
+          <div className="chart-card">
+            <h3>All 16 pipelines</h3>
+            <p className="cap">Features shipped against production incidents after {LAB_TICKS} ticks. Nothing reaches the corner. Tap a point to load that pipeline.</p>
+            <Frontier results={results} mask={mask} />
+          </div>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+// ============================================================ matrix
+
+const MATRIX_ROWS = ["unit", "prop", "model", "proof", "review"] as const
+
+/** Never rounds a near-certainty up to a certainty. */
+const cellText = (v: number): string => (v > 99 && v < 100 ? ">99%" : `${Math.round(v)}%`)
+
+const cellStyle = (v: number) => ({
+  background: `rgba(94, 106, 210, ${(0.05 + 0.87 * (v / 100)).toFixed(3)})`,
+  color: v >= 50 ? "var(--text)" : "var(--dim)",
+})
+
+function Matrix() {
+  const mask = useSel((s) => s.context.lab.mask)
+  const mine = combinedCatch(mask)
+  const inMask = (t: string) => LAB_STAGES.some((s) => s.type === t && (mask & s.bit) !== 0)
+  return (
+    <section className="band" id="catches">
+      <div className="band-head">
+        <div>
+          <div className="eyebrow"><Icon name="layers" size={14} />What catches what</div>
+          <h2 className="h2">
+            No technique catches everything. <span className="soft">That's why pipelines have stages.</span>
+          </h2>
+        </div>
+      </div>
+      <div className="matrix-card">
+        <table className="matrix">
+          <caption className="sr-only">Chance that one pass through each stage catches a defect, by defect class</caption>
+          <thead>
+            <tr>
+              <th scope="col"><span className="sr-only">Stage</span></th>
+              {DEFECT_NAMES.map((d) => <th key={d} scope="col">{d[0]!.toUpperCase() + d.slice(1)}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {MATRIX_ROWS.map((t) => (
+              <tr key={t} className={inMask(t) ? "in" : undefined}>
+                <th scope="row" className="mx-h"><span className="rh"><Glyph type={t} size={22} /><span className="nm">{STATIONS[t].name}</span></span></th>
+                {catchRates(t).map((v, c) => <td key={c} style={cellStyle(v)}>{cellText(v)}</td>)}
+              </tr>
+            ))}
+            <tr className="yours">
+              <th scope="row" className="mx-h"><span className="rh"><span className="glyph-dot"><Icon name="flask" size={13} /></span><span className="nm">{mask === 0 ? "No checks" : "Your lab pipeline"}</span></span></th>
+              {mine.map((v, c) => <td key={c} style={cellStyle(v)}>{cellText(v)}</td>)}
+            </tr>
+          </tbody>
+        </table>
+        <div className="scale" aria-hidden="true"><span>0%</span><span className="ramp" /><span>100%</span></div>
+      </div>
+      <p className="matrix-key"><span className="sw" />Stages in your lab pipeline above. The last row combines them for one pass.</p>
+      <p className="matrix-note">
+        Straight from the kernel's detection table. Each hidden defect is rolled independently at every stage, so misses multiply. A proof checks code against its
+        spec, so when the spec itself is wrong (a <b>logic</b> defect) it sails through. That one is for {STATIONS.review.name} and the {STATIONS.spec.name}.
+      </p>
+    </section>
   )
 }
 
@@ -158,6 +485,7 @@ function Nav({ primary }: { primary: { label: string; ev: () => Ev } }) {
           Proofworks
         </a>
         <div className="links">
+          <a href="#lab">Pipeline Lab</a>
           <a href="#campaign">Campaign</a>
           <a href="#modes">Daily</a>
           <a href="#built">How it's built</a>
@@ -165,8 +493,8 @@ function Nav({ primary }: { primary: { label: string; ev: () => Ev } }) {
         </div>
         <div className="right">
           <button className="btn ghost" onClick={() => send({ type: "PALETTE.OPEN" })} aria-label="Open command palette">
-            <Icon name="search" size={14} />
-            <span className="kbds"><Kbd>⌘</Kbd><Kbd>K</Kbd></span>
+            <Icon name="search" size={15} />
+            <span className="kbds hide-sm"><Kbd>⌘</Kbd><Kbd>K</Kbd></span>
           </button>
           <button className="btn primary" onClick={() => send(primary.ev())}>{primary.label}</button>
         </div>
@@ -196,7 +524,7 @@ function Campaign() {
             Six contracts. <span className="soft">Each one needs a technique you don't have yet.</span>
           </h2>
         </div>
-        <label className="row muted" style={{ fontSize: 13, gap: 8 }} title="Your name on the leaderboards">
+        <label className="row muted player" title="Your name on the leaderboards">
           <Avatar name={profile.name || "?"} size={22} />
           Playing as
           <input className="field" value={profile.name} maxLength={24} aria-label="player name" onChange={(e) => send({ type: "RENAME", name: e.target.value })} />
@@ -382,8 +710,9 @@ function Footer() {
         <div>
           <h4>Explore</h4>
           <ul>
+            <li><a href="#lab">Pipeline Lab</a></li>
             <li><button onClick={() => send({ type: "BOARD", board: `daily:${today}` })}>Leaderboards</button></li>
-            <li><button onClick={() => send({ type: "PALETTE.OPEN" })}>Command palette · ⌘K</button></li>
+            <li><button onClick={() => send({ type: "PALETTE.OPEN" })}>Command palette</button></li>
           </ul>
         </div>
       </div>
@@ -398,18 +727,19 @@ export function Menu() {
   const profile = useSel((s) => s.context.profile)
   const next = nextUnplayed(profile)
   const today = todayUtc()
+  const fresh = profile.completed.length === 0
   const primary =
     next === "daily"
       ? { label: "Play today's daily", ev: (): Ev => ({ type: "DAILY", date: today, at: now() }) }
-      : { label: profile.completed.length === 0 ? "Start the campaign" : `Continue: ${SCENARIOS[next].title}`, ev: (): Ev => play(next) }
+      : { label: fresh ? "Start the campaign" : `Continue: ${SCENARIOS[next].title}`, ev: (): Ev => play(next) }
   return (
     <div className="site" id="top">
-      <Nav primary={{ label: profile.completed.length === 0 ? "Play now" : primary.label, ev: primary.ev }} />
+      <Nav primary={{ label: fresh ? "Play now" : "Continue", ev: primary.ev }} />
       <header className="hero">
         <div className="wrap">
           <button className="announce" onClick={() => send({ type: "DAILY", date: today, at: now() })}>
             <span className="pill">New</span>
-            Daily Foundry for {fmtDate(today)} is live
+            <span className="ellipsis">Daily Foundry for {fmtDate(today)} is live</span>
             <Icon name="arrowRight" size={13} />
           </button>
           <h1 className="display">
@@ -418,17 +748,23 @@ export function Menu() {
             Prove they work.
           </h1>
           <p className="lede">
-            Proofworks is a factory game about software delivery. Lay out a pipeline, staff it and keep production up while you learn <b>property-based testing</b>,{" "}
-            <b>model checking</b> and <b>machine-checked proofs</b>. Each contract needs a technique the last one didn't.
+            A factory game about software delivery. Lay out a pipeline, staff it, and keep production up while you learn <b>property-based testing</b>,{" "}
+            <b>model checking</b> and <b>machine-checked proofs</b>.
           </p>
           <div className="cta">
             <button className="btn primary xl" onClick={() => send(primary.ev())}>
               {primary.label} <Icon name="arrowRight" size={15} />
             </button>
-            <button className="btn xl" onClick={() => send({ type: "SANDBOX", seed: freshSeed(), at: now() })}>Open sandbox</button>
-            <span className="faint press" style={{ fontSize: 13, marginLeft: 6 }}>
+            <a className="btn xl" href="#lab"><Icon name="flask" size={15} />Try the Pipeline Lab</a>
+            <span className="faint press hide-sm" style={{ fontSize: 13, marginLeft: 6 }}>
               or press <Kbd>⌘</Kbd> <Kbd>K</Kbd>
             </span>
+          </div>
+          <div className="trust">
+            <span><Icon name="check" size={13} />Free</span>
+            <span><Icon name="check" size={13} />No sign-up</span>
+            <span><Icon name="check" size={13} />Runs in your browser</span>
+            <span><Icon name="check" size={13} />Scores verified by replay</span>
           </div>
           <HeroFrame />
         </div>
@@ -442,6 +778,8 @@ export function Menu() {
             </div>
           ))}
         </div>
+        <Lab />
+        <Matrix />
         <Campaign />
         <Modes />
         <Built />
@@ -460,6 +798,10 @@ export function Menu() {
         </div>
       </section>
       <Footer />
+      <div className="mobile-cta">
+        <button className="btn primary" onClick={() => send(primary.ev())}><span className="ellipsis">{primary.label}</span><Icon name="arrowRight" size={14} /></button>
+        <button className="btn icon-only" aria-label="Open command palette" onClick={() => send({ type: "PALETTE.OPEN" })}><Icon name="search" size={16} /></button>
+      </div>
     </div>
   )
 }

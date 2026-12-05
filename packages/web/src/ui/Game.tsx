@@ -23,10 +23,10 @@ import { ITEM } from "../theme.ts"
 import { Floor } from "./Floor.tsx"
 import { LessonModal } from "./Lessons.tsx"
 import { Side } from "./Side.tsx"
-import { NavItem, NavSection, Sidebar } from "./Shell.tsx"
+import { NavItem, NavSection, Scrim, SheetHead, Sidebar, TabBar, type Tab } from "./Shell.tsx"
 import { Glyph, Kbd, Modal, Tile, fixed, money, pct } from "./common.tsx"
 import { AppCtx, useSel, useSend } from "./ctx.ts"
-import { Icon, StatusIcon, type IconName } from "./icons.tsx"
+import { Icon, LogoMark, StatusIcon, type IconName } from "./icons.tsx"
 
 const boardOf = (scenario: ScenarioId, dailyBoard: string | null): string | null =>
   scenario === "sandbox" ? null : scenario === "daily" ? dailyBoard : `contract:${scenario}`
@@ -46,15 +46,15 @@ function GameSidebar() {
   if (!game) return null
   const board = boardOf(game.scenario, daily?.board ?? null)
   return (
-    <Sidebar onHome={() => send({ type: "MENU" })} sub={contractLabel(game.scenario)}>
-      <NavItem icon="home" onClick={() => send({ type: "MENU" })}>Home</NavItem>
+    <Sidebar onHome={() => send({ type: "MENU" })} sub={contractLabel(game.scenario)} sheetTitle={`Build · ${money(game.cash)}`}>
+      <NavItem className="nav-top" icon="home" onClick={() => send({ type: "MENU" })}>Home</NavItem>
       {board && (
-        <NavItem icon="trophy" onClick={() => { send({ type: "MENU" }); send({ type: "BOARD", board }) }}>
+        <NavItem className="nav-top" icon="trophy" onClick={() => { send({ type: "MENU" }); send({ type: "BOARD", board }) }}>
           Leaderboard
         </NavItem>
       )}
-      <NavSection right={<span className="faint" style={{ fontSize: 11 }}>{money(game.cash)}</span>}>Build</NavSection>
-      <NavItem icon="cursor" on={tool.kind === "select"} meta={<Kbd>Esc</Kbd>} onClick={() => send({ type: "TOOL", tool: { kind: "select" } })}>
+      <NavSection className="hide-md" right={<span className="faint" style={{ fontSize: 11 }}>{money(game.cash)}</span>}>Build</NavSection>
+      <NavItem icon="cursor" on={tool.kind === "select"} meta={<span className="hide-md"><Kbd>Esc</Kbd></span>} onClick={() => send({ type: "TOOL", tool: { kind: "select" } })}>
         Select and link
       </NavItem>
       {STATION_TYPES.map((t) => {
@@ -76,7 +76,8 @@ function GameSidebar() {
         )
       })}
       <p className="hint" style={{ marginTop: 10 }}>
-        Pick a station and click the floor to build. Drag from a <span className="good">pass</span> or <span className="bad">fail</span> port onto a station to link it. Right-click cancels.
+        <span className="hide-md">Pick a station and click the floor to build. Drag from a <span className="good">pass</span> or <span className="bad">fail</span> port onto a station to link it. Right-click cancels.</span>
+        <span className="only-md">Pick a station, then tap a free tile to build. Tap a station to staff it and connect its outputs. Drag the floor to pan.</span>
       </p>
     </Sidebar>
   )
@@ -89,11 +90,12 @@ function AuditBadge({ game }: { game: State }) {
   const ok = findings.length === 0
   return (
     <span
-      className={`chip ${ok ? "good" : "bad"}`}
+      className={`chip audit ${ok ? "good" : "bad"}`}
       title={ok ? "Every kernel invariant holds in the current state (checked live, every tick)." : findings.map((f) => `${f.invariant}: ${f.detail}`).join("\n")}
+      aria-label={ok ? "Invariants hold" : `${findings.length} invariant violations`}
     >
       <Icon name={ok ? "shieldCheck" : "alert"} size={12} />
-      {ok ? "Invariants hold" : `${findings.length} invariant violation${findings.length > 1 ? "s" : ""}`}
+      <span className="txt">{ok ? "Invariants hold" : `${findings.length} invariant violation${findings.length > 1 ? "s" : ""}`}</span>
     </span>
   )
 }
@@ -130,10 +132,13 @@ export function TopBar({ watching }: { watching: boolean }) {
   const section = watching ? "Leaderboard" : CAMPAIGN.includes(game.scenario) ? "Campaign" : game.scenario === "daily" ? "Daily Foundry" : "Free play"
   return (
     <header className="topbar">
+      <button className="home" aria-label={watching ? "back to leaderboard" : "home"} onClick={() => send(watching ? { type: "BACK" } : { type: "MENU" })}>
+        <LogoMark size={22} />
+      </button>
       <nav className="crumbs grow" aria-label="breadcrumb">
-        <Icon name={watching ? "trophy" : CAMPAIGN.includes(game.scenario) ? "layers" : game.scenario === "daily" ? "calendar" : "box"} size={14} />
-        <button onClick={() => send(watching ? { type: "BACK" } : { type: "MENU" })}>{section}</button>
-        <Icon name="chevronRight" size={12} />
+        <span className="section hide-md"><Icon name={watching ? "trophy" : CAMPAIGN.includes(game.scenario) ? "layers" : game.scenario === "daily" ? "calendar" : "box"} size={14} /></span>
+        <button className="section" onClick={() => send(watching ? { type: "BACK" } : { type: "MENU" })}>{section}</button>
+        <span className="chev"><Icon name="chevronRight" size={12} /></span>
         <span className="here">{watching ? `${watchTitle} · ${sc.title}` : sc.title}</span>
         <StatusChip />
       </nav>
@@ -143,7 +148,7 @@ export function TopBar({ watching }: { watching: boolean }) {
           <Icon name={running ? "pause" : "play"} size={13} />
         </button>
         {!watching && (
-          <button disabled={running} onClick={() => send({ type: "STEP", at: now() })} aria-label="step" title="Advance one tick (.)">
+          <button className="hide-sm" disabled={running} onClick={() => send({ type: "STEP", at: now() })} aria-label="step" title="Advance one tick (.)">
             <Icon name="step" size={13} />
           </button>
         )}
@@ -251,16 +256,18 @@ export function Activity() {
   const recent: ReadonlyArray<FeedEntry> = feed.slice(-50).reverse()
   return (
     <div className="activity">
+      <SheetHead title="Activity" icon="activity" />
       <section aria-live="polite" aria-label="activity">
         <header>
           <Icon name="activity" size={14} />
-          Activity
+          Event log
           <span className="meta">{game.stats.shipped} shipped · {game.stats.scrapped} scrapped</span>
         </header>
         <div className="list">
           {recent.length === 0 && (
             <div className="empty">
-              Press <Kbd>Space</Kbd> to start the clock.
+              <span className="hide-md">Press <Kbd>Space</Kbd> to start the clock.</span>
+              <span className="only-md">Press play to start the clock.</span>
             </div>
           )}
           {recent.map((f) => {
@@ -535,13 +542,45 @@ function useKeys(watching: boolean) {
 
 // ============================================================== screens
 
+/** On phones, a pill over the floor while a build tool is armed. */
+function BuildHint() {
+  const send = useSend()
+  const tool = useSel((s) => s.context.tool)
+  if (tool.kind !== "build") return null
+  const spec = STATIONS[tool.type]
+  return (
+    <div className="build-hint only-md" role="status">
+      <Icon name="grid" size={13} />
+      <span>Tap a free tile to build <b>{spec.name}</b> · {money(spec.cost)}</span>
+      <button aria-label="cancel building" onClick={() => send({ type: "TOOL", tool: { kind: "select" } })}><Icon name="x" size={13} /></button>
+    </div>
+  )
+}
+
+/** The phone tab bar. Each tab opens one sheet; tapping the open one closes it. */
+function GameTabs({ watching }: { readonly watching: boolean }) {
+  const send = useSend()
+  const sheet = useSel((s) => s.context.sheet)
+  const open = useSel((s) => s.context.game?.incidents.length ?? 0)
+  const toggle = (to: "build" | "activity" | "panel") => () => send({ type: "SHEET", sheet: sheet === to ? null : to })
+  const tabs: ReadonlyArray<Tab> = [
+    { id: "build", label: watching ? "Replay" : "Build", icon: watching ? "replay" : "grid", on: sheet === "build", onClick: toggle("build") },
+    { id: "activity", label: "Activity", icon: "activity", on: sheet === "activity", badge: open, onClick: toggle("activity") },
+    { id: "panel", label: "Details", icon: "book", on: sheet === "panel", onClick: toggle("panel") },
+    { id: "search", label: "Search", icon: "search", on: false, onClick: () => send({ type: "PALETTE.OPEN" }) },
+  ]
+  return <TabBar tabs={tabs} />
+}
+
 export function GameScreen() {
   const briefing = useSel((s) => s.matches({ game: "briefing" }))
   const lesson = useSel((s) => s.matches({ game: "lesson" }))
   const debrief = useSel((s) => s.matches({ game: "debrief" }))
+  const sheet = useSel((s) => s.context.sheet)
+  const selected = useSel((s) => s.context.selected)
   useKeys(false)
   return (
-    <div className="app">
+    <div className="app" data-sheet={sheet ?? undefined} data-selected={selected !== null ? "" : undefined}>
       <GameSidebar />
       <main className="main">
         <TopBar watching={false} />
@@ -550,6 +589,7 @@ export function GameScreen() {
           <div className="stage">
             <Floor interactive={!debrief}>
               <FloorLegend />
+              <BuildHint />
               <VerifyCard />
             </Floor>
             <Activity />
@@ -557,6 +597,8 @@ export function GameScreen() {
           <Side />
         </div>
       </main>
+      <Scrim />
+      <GameTabs watching={false} />
       <Toasts />
       {briefing && <Briefing />}
       {lesson && <LessonModal />}
@@ -573,8 +615,8 @@ function WatchSidebar() {
   if (!game) return null
   const sc = SCENARIOS[game.scenario]
   return (
-    <Sidebar onHome={() => { send({ type: "BACK" }); send({ type: "BACK" }) }}>
-      <NavItem icon="home" onClick={() => { send({ type: "BACK" }); send({ type: "BACK" }) }}>Home</NavItem>
+    <Sidebar onHome={() => { send({ type: "BACK" }); send({ type: "BACK" }) }} sheetTitle="Replay">
+      <NavItem className="nav-top" icon="home" onClick={() => { send({ type: "BACK" }); send({ type: "BACK" }) }}>Home</NavItem>
       <NavItem icon="chevronLeft" onClick={() => send({ type: "BACK" })}>Back to leaderboard</NavItem>
       <NavSection>Replay</NavSection>
       <div className="col" style={{ padding: "4px 8px", gap: 8 }}>
@@ -594,9 +636,11 @@ function WatchSidebar() {
 export function WatchScreen() {
   const ended = useSel((s) => s.matches({ watching: "ended" }))
   const send = useSend()
+  const sheet = useSel((s) => s.context.sheet)
+  const selected = useSel((s) => s.context.selected)
   useKeys(true)
   return (
-    <div className="app">
+    <div className="app watch" data-sheet={sheet ?? undefined} data-selected={selected !== null ? "" : undefined}>
       <WatchSidebar />
       <main className="main">
         <TopBar watching />
@@ -620,6 +664,8 @@ export function WatchScreen() {
           <Side />
         </div>
       </main>
+      <Scrim />
+      <GameTabs watching />
     </div>
   )
 }

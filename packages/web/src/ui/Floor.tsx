@@ -67,24 +67,51 @@ export function Floor({ interactive, children }: { interactive: boolean; childre
     }
     let handle = requestAnimationFrame(frame)
 
+    // On phones the floor pans natively (touch-action: pan-x pan-y), so a touch
+    // only counts once the browser decides it was a tap: it arrives as a click.
+    const pans = () => getComputedStyle(canvas).touchAction !== "none"
+    let tapPending = false
+
+    /** Build or select at a point: shared by mouse presses and touch taps. */
+    const tap = (px: number, py: number): boolean => {
+      const c = actor.getSnapshot().context
+      if (!c.game) return true
+      const tile = tileAt(geo(), px, py)
+      if (!interactive) {
+        actor.send({ type: "SELECT", id: machineAt(c.game.machines, tile)?.id ?? null })
+        return true
+      }
+      if (c.tool.kind === "build") {
+        if (!tile) return true
+        actor.send({ type: "CMD", cmd: { t: "build", type: c.tool.type, x: tile.x, y: tile.y }, at: now() })
+        // On the phone layout one tap builds one station, then opens it so it can be
+        // staffed and connected; a desktop pointer keeps the tool armed for more.
+        const built = machineAt(actor.getSnapshot().context.game?.machines ?? [], tile)
+        if (pans() && built && built.type === c.tool.type && !c.game.machines.some((m) => m.id === built.id)) {
+          actor.send({ type: "TOOL", tool: { kind: "select" } })
+          actor.send({ type: "SELECT", id: built.id })
+        }
+        return true
+      }
+      return false
+    }
+
     const onDown = (e: PointerEvent) => {
       const c = actor.getSnapshot().context
       if (!c.game) return
+      if (e.pointerType !== "mouse" && pans()) {
+        tapPending = true
+        return
+      }
+      tapPending = false
       const g = geo()
       const [px, py] = local(e)
       const tile = tileAt(g, px, py)
-      if (!interactive) {
-        actor.send({ type: "SELECT", id: machineAt(c.game.machines, tile)?.id ?? null })
-        return
-      }
       if (e.button === 2) {
         actor.send({ type: "TOOL", tool: { kind: "select" } })
         return
       }
-      if (c.tool.kind === "build") {
-        if (tile) actor.send({ type: "CMD", cmd: { t: "build", type: c.tool.type, x: tile.x, y: tile.y }, at: now() })
-        return
-      }
+      if (tap(px, py)) return
       const hit = portHit(g, c.game.machines, c.game.flow, px, py)
       if (hit) {
         canvas.setPointerCapture(e.pointerId)
@@ -95,9 +122,20 @@ export function Floor({ interactive, children }: { interactive: boolean; childre
       actor.send({ type: "SELECT", id: machineAt(c.game.machines, tile)?.id ?? null })
     }
 
+    const onClick = (e: MouseEvent) => {
+      if (!tapPending) return
+      tapPending = false
+      const c = actor.getSnapshot().context
+      if (!c.game) return
+      const r = canvas.getBoundingClientRect()
+      const [px, py] = [e.clientX - r.left, e.clientY - r.top]
+      if (!tap(px, py)) actor.send({ type: "SELECT", id: machineAt(c.game.machines, tileAt(geo(), px, py))?.id ?? null })
+    }
+
     const onMove = (e: PointerEvent) => {
       const c = actor.getSnapshot().context
       if (!c.game || !interactive) return
+      if (e.pointerType !== "mouse" && !c.drag) return
       const g = geo()
       const [px, py] = local(e)
       const tile = tileAt(g, px, py)
@@ -126,6 +164,11 @@ export function Floor({ interactive, children }: { interactive: boolean; childre
       if (cmds.length > 0) actor.send({ type: "CMDS", cmds, at: now() })
     }
 
+    const onCancel = () => {
+      tapPending = false
+      if (actor.getSnapshot().context.drag) actor.send({ type: "DRAG", drag: null })
+    }
+
     const onLeave = () => {
       if (interactive && actor.getSnapshot().context.hover) actor.send({ type: "HOVER", tile: null })
     }
@@ -134,7 +177,8 @@ export function Floor({ interactive, children }: { interactive: boolean; childre
     canvas.addEventListener("pointerdown", onDown)
     canvas.addEventListener("pointermove", onMove)
     canvas.addEventListener("pointerup", onUp)
-    canvas.addEventListener("pointercancel", onUp)
+    canvas.addEventListener("pointercancel", onCancel)
+    canvas.addEventListener("click", onClick)
     canvas.addEventListener("pointerleave", onLeave)
     canvas.addEventListener("contextmenu", noMenu)
     return () => {
@@ -143,7 +187,8 @@ export function Floor({ interactive, children }: { interactive: boolean; childre
       canvas.removeEventListener("pointerdown", onDown)
       canvas.removeEventListener("pointermove", onMove)
       canvas.removeEventListener("pointerup", onUp)
-      canvas.removeEventListener("pointercancel", onUp)
+      canvas.removeEventListener("pointercancel", onCancel)
+      canvas.removeEventListener("click", onClick)
       canvas.removeEventListener("pointerleave", onLeave)
       canvas.removeEventListener("contextmenu", noMenu)
     }
@@ -151,7 +196,9 @@ export function Floor({ interactive, children }: { interactive: boolean; childre
 
   return (
     <div className="floor">
-      <canvas ref={canvasRef} aria-label="factory floor" />
+      <div className="floor-scroll">
+        <canvas ref={canvasRef} aria-label="factory floor" />
+      </div>
       {children}
     </div>
   )

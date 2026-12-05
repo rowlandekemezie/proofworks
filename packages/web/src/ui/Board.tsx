@@ -3,7 +3,7 @@ import { todayUtc } from "../effects.ts"
 import { NavItem, NavSection, Sidebar } from "./Shell.tsx"
 import { Avatar } from "./common.tsx"
 import { useSel, useSend } from "./ctx.ts"
-import { Icon } from "./icons.tsx"
+import { Icon, LogoMark } from "./icons.tsx"
 
 const titleOf = (board: string): string => {
   if (board.startsWith("daily:")) return `Daily Foundry · ${board.slice(6)}`
@@ -33,6 +33,27 @@ function BoardSidebar({ current }: { current: string }) {
   )
 }
 
+/** On phones and tablets, the sidebar's boards as a row of chips. */
+function BoardTabs({ current }: { current: string }) {
+  const send = useSend()
+  const today = `daily:${todayUtc()}`
+  const boards: ReadonlyArray<readonly [string, string]> = [
+    [today, "Daily"],
+    ...(current.startsWith("daily:") && current !== today ? [[current, current.slice(6)] as const] : []),
+    ...CAMPAIGN.map((id, k) => [`contract:${id}`, `PW-${k + 1} ${SCENARIOS[id].title}`] as const),
+  ]
+  return (
+    <nav className="board-tabs" aria-label="leaderboards">
+      {boards.map(([b, label]) => (
+        <button key={b} className={`chip${b === current ? " on" : ""}`} aria-current={b === current ? "page" : undefined} onClick={() => send({ type: "BOARD", board: b })}>
+          {b.startsWith("daily:") ? <Icon name="calendar" size={12} /> : <Icon name="trophy" size={12} />}
+          {label}
+        </button>
+      ))}
+    </nav>
+  )
+}
+
 export function BoardScreen() {
   const send = useSend()
   const name = useSel((s) => s.context.boardName)
@@ -43,24 +64,28 @@ export function BoardScreen() {
   const me = useSel((s) => s.context.profile.id)
   const daily = name.startsWith("daily:")
   return (
-    <div className="app">
+    <div className="app board">
       <BoardSidebar current={name} />
       <main className="main">
         <header className="topbar">
+          <button className="home" aria-label="home" onClick={() => send({ type: "BACK" })}>
+            <LogoMark size={22} />
+          </button>
           <nav className="crumbs grow" aria-label="breadcrumb">
-            <Icon name="trophy" size={14} />
-            <button onClick={() => send({ type: "BACK" })}>Leaderboards</button>
-            <Icon name="chevronRight" size={12} />
+            <span className="section hide-md"><Icon name="trophy" size={14} /></span>
+            <button className="section" onClick={() => send({ type: "BACK" })}>Leaderboards</button>
+            <span className="chev"><Icon name="chevronRight" size={12} /></span>
             <span className="here">{titleOf(name)}</span>
           </nav>
           {watchLoading && <span className="row faint" style={{ fontSize: 12.5 }}><span className="spinner" />Loading replay…</span>}
-          <span className="chip good" title="Every score is recomputed on the server from the submitted replay">
+          <span className="chip good audit" title="Every score is recomputed on the server from the submitted replay" aria-label="Verified by re-simulation">
             <Icon name="shieldCheck" size={12} />
-            Verified by re-simulation
+            <span className="txt">Verified by re-simulation</span>
           </span>
         </header>
         <div className="page">
           <div className="page-inner">
+            <BoardTabs current={name} />
             <div className="row" style={{ gap: 12 }}>
               <span className="ico-sq"><Icon name={daily ? "calendar" : "trophy"} size={18} /></span>
               <div>

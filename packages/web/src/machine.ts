@@ -24,7 +24,8 @@ import {
 } from "@proofworks/kernel"
 import type { BoardView, Daily, SubmitResult } from "@proofworks/api"
 import { api } from "./api.ts"
-import { clockEffect } from "./effects.ts"
+import { clockEffect, yieldToBrowser } from "./effects.ts"
+import { ALL_MASKS, labResult, type LabResult } from "./lab.ts"
 import { loadProfile, saveProfile, type Profile } from "./storage.ts"
 import type { VerifyResult } from "./verify.ts"
 import { runVerify } from "./verify.ts"
@@ -60,6 +61,16 @@ export interface PaletteCtx {
   readonly index: number
 }
 
+/** Which bottom sheet is open on small screens (ignored by the desktop layout). */
+export type Sheet = "build" | "activity" | "panel"
+
+export interface LabCtx {
+  /** The pipeline chosen in the landing page's Pipeline Lab (a 4-bit stage mask). */
+  readonly mask: number
+  /** All 16 pipelines' results, once computed. */
+  readonly results: ReadonlyArray<LabResult> | null
+}
+
 export interface WatchCtx {
   readonly title: string
   readonly queue: ReadonlyArray<number | Command>
@@ -92,6 +103,8 @@ export interface Ctx {
   readonly watchTitle: string
   readonly error: string | null
   readonly palette: PaletteCtx
+  readonly sheet: Sheet | null
+  readonly lab: LabCtx
 }
 
 export type Ev =
@@ -132,6 +145,8 @@ export type Ev =
   | { type: "PALETTE.CLOSE" }
   | { type: "PALETTE.QUERY"; query: string }
   | { type: "PALETTE.MOVE"; index: number }
+  | { type: "SHEET"; sheet: Sheet | null }
+  | { type: "LAB.SET"; mask: number }
 
 const FEED = 80
 const TOAST_MS = 4200
@@ -212,6 +227,7 @@ const freshGame = (scenario: ScenarioId, seed: number, at: number): Partial<Ctx>
   verifyFrame: 0,
   submit: { status: "idle", result: null, error: null },
   watch: null,
+  sheet: null,
 })
 
 const replayOf = (c: Ctx): Replay => ({ v: 1, scenario: c.game!.scenario, seed: c.game!.seed, log: c.log })
@@ -241,10 +257,20 @@ export const appMachine = setup({
       api.submit({ board: input.board, player: { id: input.profile.id, name: input.profile.name }, replay: input.replay }),
     ),
     verify: fromPromise(async ({ input }: { input: { state: State; items: number } }) => runVerify(input.state.flow, input.items)),
+    // 16 short kernel runs; yield between them so the page stays responsive
+    labAll: fromPromise(async (): Promise<ReadonlyArray<LabResult>> => {
+      const out: LabResult[] = []
+      for (const mask of ALL_MASKS) {
+        await yieldToBrowser()
+        out.push(labResult(mask))
+      }
+      return out
+    }),
   },
   guards: {
     gameOver: ({ context }) => context.game !== null && context.game.phase !== "running",
     watchDone: ({ context }) => context.watch !== null && context.watch.queue.length === 0,
+    labMissing: ({ context }) => context.lab.results === null,
   },
 }).createMachine({
   id: "app",
@@ -275,6 +301,8 @@ export const appMachine = setup({
     watchTitle: "",
     error: null,
     palette: { open: false, query: "", index: 0 },
+    sheet: null,
+    lab: { mask: 7, results: null },
   },
   invoke: { src: "toastClock" },
   on: {
@@ -283,6 +311,8 @@ export const appMachine = setup({
     "PALETTE.OPEN": { actions: assign({ palette: { open: true, query: "", index: 0 } }) },
     "PALETTE.CLOSE": { actions: assign({ palette: { open: false, query: "", index: 0 } }) },
     "PALETTE.QUERY": { actions: assign({ palette: ({ context, event }) => ({ ...context.palette, query: event.query.slice(0, 80), index: 0 }) }) },
+    SHEET: { actions: assign({ sheet: ({ event }) => event.sheet }) },
+    "LAB.SET": { actions: assign({ lab: ({ context, event }) => ({ ...context.lab, mask: Math.max(0, Math.min(15, Math.floor(event.mask))) }) }) },
     "PALETTE.MOVE": { actions: assign({ palette: ({ context, event }) => ({ ...context.palette, index: Math.max(0, Math.floor(event.index)) }) }) },
     RENAME: {
       actions: [
@@ -309,6 +339,19 @@ export const appMachine = setup({
         SANDBOX: { target: "game", actions: assign(({ event }) => freshGame("sandbox", event.seed, event.at)) },
         DAILY: { target: "loadingDaily", actions: assign({ lastTickAt: ({ event }) => event.at, boardName: ({ event }) => event.date }) },
         BOARD: { target: "board", actions: assign({ boardName: ({ event }) => event.board, board: null }) },
+      },
+      // The landing page's Pipeline Lab: simulate all 16 pipelines once, while the page is open.
+      initial: "idle",
+      states: {
+        idle: { always: { guard: "labMissing", target: "simulating" } },
+        simulating: {
+          invoke: {
+            src: "labAll",
+            onDone: { target: "idle", actions: assign({ lab: ({ context, event }) => ({ ...context.lab, results: event.output }) }) },
+            onError: { target: "done" },
+          },
+        },
+        done: {},
       },
     },
 
@@ -398,7 +441,7 @@ export const appMachine = setup({
       initial: "briefing",
       on: {
         MENU: "#app.menu",
-        TOOL: { actions: assign({ tool: ({ event }) => event.tool, drag: null }) },
+        TOOL: { actions: assign({ tool: ({ event }) => event.tool, drag: null, sheet: null }) },
         SELECT: { actions: assign({ selected: ({ event }) => event.id }) },
         HOVER: { actions: assign({ hover: ({ event }) => event.tile }) },
         DRAG: { actions: assign({ drag: ({ event }) => event.drag }) },

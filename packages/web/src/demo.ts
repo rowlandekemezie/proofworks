@@ -39,7 +39,7 @@ export const DEMO_SCRIPT: ReadonlyArray<Command> = [
 ]
 
 /** The part of the floor the demo uses, in tiles. */
-export const DEMO_FOCUS = { x0: 0.2, y0: 2.2, x1: 14.8, y1: 8.8 } as const
+export const DEMO_FOCUS = { x0: 0.2, y0: 3.0, x1: 14.8, y1: 6.9 } as const
 
 /** Milliseconds per demo tick. */
 export const DEMO_TICK_MS = 420
@@ -60,4 +60,14 @@ export const demoFrames = (from = 60, to = 200): ReadonlyArray<State> => {
 export const demoAt = (ms: number, count: number): { readonly index: number; readonly alpha: number } => {
   const t = Math.max(0, ms) / DEMO_TICK_MS
   return { index: Math.floor(t) % count, alpha: t - Math.floor(t) }
+}
+
+/**
+ * Which of `count` frames to show `ms` after a run started, playing one per
+ * `tickMs` and holding the last for `holdMs` before looping.
+ */
+export const playhead = (ms: number, count: number, tickMs: number, holdMs = 0): { readonly index: number; readonly alpha: number } => {
+  const span = count * tickMs + holdMs
+  const t = (Math.max(0, ms) % span) / tickMs
+  return t >= count - 1 ? { index: count - 1, alpha: 1 } : { index: Math.floor(t), alpha: t - Math.floor(t) }
 }

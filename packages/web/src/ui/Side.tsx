@@ -22,6 +22,7 @@ import { COLORS, ITEM } from "../theme.ts"
 import { Glyph, Spark, Stepper, Tile, fixed, money, pct } from "./common.tsx"
 import { useSel, useSend } from "./ctx.ts"
 import { Icon, StatusIcon } from "./icons.tsx"
+import { SheetHead } from "./Shell.tsx"
 
 const BIT_TYPES = [
   ["unit", 1],
@@ -55,6 +56,24 @@ export function Inspector({ game, id }: { game: State; id: number }) {
   ]
   const detect = m.type in DETECTION ? DETECTION[m.type as keyof typeof DETECTION] : null
   const showOuts = (st.kind !== Flow.Kind.deploy && st.kind !== Flow.Kind.discard) || out1
+  const targets = game.machines.filter((x) => x.id !== id && x.type !== "inbox")
+  /** Linking by menu: the only way on a touch screen, where dragging pans the floor. */
+  const connect = (port: 0 | 1, label: string) => (
+    <select
+      className="field"
+      aria-label={`connect ${label} port`}
+      value=""
+      onChange={(e) => {
+        const to = Number(e.currentTarget.value)
+        if (Number.isInteger(to)) cmd({ t: "link", from: id, port, to })
+      }}
+    >
+      <option value="" disabled>Connect…</option>
+      {targets.map((t) => (
+        <option key={t.id} value={t.id}>{name(t.id)}</option>
+      ))}
+    </select>
+  )
 
   return (
     <div className="inspector" aria-label={`${spec.name} #${id}`}>
@@ -152,7 +171,7 @@ export function Inspector({ game, id }: { game: State; id: number }) {
               <span className="ellipsis">
                 <span className="muted">{st.kind === Flow.Kind.check ? "pass" : "out"} →</span> {out0 ? name(out0.to) : <span className="bad">not connected</span>}
               </span>
-              {out0 && <button className="btn small ghost" onClick={() => cmd({ t: "unlink", from: id, port: 0 })}>Unlink</button>}
+              {out0 ? <button className="btn small ghost" onClick={() => cmd({ t: "unlink", from: id, port: 0 })}>Unlink</button> : connect(0, st.kind === Flow.Kind.check ? "pass" : "out")}
             </div>
           )}
           {(st.kind === Flow.Kind.check || st.kind === Flow.Kind.deploy) && (
@@ -161,10 +180,10 @@ export function Inspector({ game, id }: { game: State; id: number }) {
               <span className="ellipsis">
                 <span className="muted">{st.kind === Flow.Kind.check ? "fail" : "reject"} →</span> {out1 ? name(out1.to) : <span className="faint">not connected</span>}
               </span>
-              {out1 && <button className="btn small ghost" onClick={() => cmd({ t: "unlink", from: id, port: 1 })}>Unlink</button>}
+              {out1 ? <button className="btn small ghost" onClick={() => cmd({ t: "unlink", from: id, port: 1 })}>Unlink</button> : connect(1, st.kind === Flow.Kind.check ? "fail" : "reject")}
             </div>
           )}
-          <p className="desc">Drag from a port on the floor to another station to connect.</p>
+          <p className="desc hide-md">Drag from a port on the floor to another station, or pick one from the menu.</p>
         </div>
       )}
 
@@ -427,6 +446,7 @@ export function Side() {
   if (!game) return null
   return (
     <aside className="panel" aria-label="details">
+      <SheetHead title="Details" icon="book" />
       <div className="tabsbar">
         <div className="seg" role="tablist">
           {(["contract", "metrics", "research"] as const).map((p) => (

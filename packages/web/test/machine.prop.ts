@@ -12,6 +12,7 @@ import { commandsFor, filterCommands, fuzzy, situationOf } from "../src/commands
 import type { Profile } from "../src/storage.ts"
 import type { BoardView, SubmitResult } from "@proofworks/api"
 import type { VerifyResult } from "../src/verify.ts"
+import type { LabResult } from "../src/lab.ts"
 import { ANSWERS } from "../../kernel/test/answers.ts"
 import { command, seed } from "../../kernel/test/arbitraries.ts"
 
@@ -27,6 +28,8 @@ const testMachine = appMachine.provide({
     fetchBoard: fromPromise(async (): Promise<BoardView> => ({ board: "x", entries: [], runs: 0 })),
     fetchReplay: fromPromise(async (): Promise<Replay> => ({ v: 1, scenario: "first-ship", seed: 1, log: [] })),
     submitRun: fromPromise(async (): Promise<SubmitResult> => ({ runId: "r", score: 1, rank: 1, best: 1, duplicate: false, verified: true as const, phase: "won" as const })),
+    // the real lab runs 16 × 300 ticks; its own property below checks it on a sample
+    labAll: fromPromise(async (): Promise<ReadonlyArray<LabResult>> => []),
     verify: fromPromise(async ({ input }: { input: { state: State; items: number } }): Promise<VerifyResult> => {
       const r = verifyFactory(input.state.flow, input.items, 5_000)
       const v = r.report.violation
@@ -63,7 +66,16 @@ const event: fc.Arbitrary<Ev> = fc.oneof(
   { weight: 2, arbitrary: fc.constant<Ev>({ type: "LESSON.CLOSE" }) },
   { weight: 1, arbitrary: fc.constant<Ev>({ type: "TOAST.EXPIRE", now: 1e12 }) },
   { weight: 1, arbitrary: paletteEvent() },
+  { weight: 1, arbitrary: uiEvent() },
 )
+
+/** Layout-only events: bottom sheets on phones, the landing page's Pipeline Lab. */
+function uiEvent(): fc.Arbitrary<Ev> {
+  return fc.oneof(
+    fc.constantFrom<Ev>({ type: "SHEET", sheet: "build" }, { type: "SHEET", sheet: "activity" }, { type: "SHEET", sheet: "panel" }, { type: "SHEET", sheet: null }),
+    fc.integer({ min: -3, max: 40 }).map((mask): Ev => ({ type: "LAB.SET", mask })),
+  )
+}
 
 /** Command palette events: open, close, type, move the highlight. */
 function paletteEvent(): fc.Arbitrary<Ev> {
@@ -153,15 +165,16 @@ describe("app machine", () => {
     )
   })
 
-  it("the command palette is pure UI: its events change nothing but the palette", async () => {
+  it("palette, sheet and lab events are pure UI: they change nothing but their own slice", async () => {
     await fc.assert(
-      fc.asyncProperty(scenario, seed, fc.array(event, { maxLength: 30 }), fc.array(paletteEvent(), { minLength: 1, maxLength: 20 }), async (sc, sd, events, pal) => {
+      fc.asyncProperty(scenario, seed, fc.array(event, { maxLength: 30 }), fc.array(fc.oneof(paletteEvent(), uiEvent()), { minLength: 1, maxLength: 20 }), async (sc, sd, events, pal) => {
         const actor = await play(sc, sd, events)
         const before = actor.getSnapshot()
         for (const e of pal) actor.send(e)
         const after = actor.getSnapshot()
         expect(after.value).toEqual(before.value)
-        expect({ ...after.context, palette: null }).toEqual({ ...before.context, palette: null })
+        expect({ ...after.context, palette: null, sheet: null, lab: null }).toEqual({ ...before.context, palette: null, sheet: null, lab: null })
+        expect(after.context.lab.mask >= 0 && after.context.lab.mask <= 15 && Number.isInteger(after.context.lab.mask)).toBe(true)
         expect(after.context.palette.query.length).toBeLessThanOrEqual(80)
         expect(Number.isInteger(after.context.palette.index) && after.context.palette.index >= 0).toBe(true)
         actor.stop()

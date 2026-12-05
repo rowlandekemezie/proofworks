@@ -35,3 +35,6 @@ export const writeStorage = (key: string, value: string): void => {
 
 export const randomId = (): string =>
   Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => (b % 36).toString(36)).join("")
+
+/** Resolve on the next macrotask: lets long pure computations yield to input and paint. */
+export const yieldToBrowser = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0))

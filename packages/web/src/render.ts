@@ -27,6 +27,29 @@ export const focusGeometry = (width: number, height: number, x0: number, y0: num
   return { tile, ox: (width - tile * (x1 - x0)) / 2 - x0 * tile, oy: (height - tile * (y1 - y0)) / 2 - y0 * tile, width, height }
 }
 
+/**
+ * Fit a window of the floor, but never below `minTile` pixels per tile. On a
+ * narrow screen the camera instead pans slowly across the window and back,
+ * as a pure function of `t` (seconds), so it can be repainted at any time.
+ */
+export const panGeometry = (
+  width: number,
+  height: number,
+  f: { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number },
+  t: number,
+  minTile = 30,
+  period = 18,
+): Geometry => {
+  const fw = f.x1 - f.x0
+  const fh = f.y1 - f.y0
+  if (Math.min(width / fw, height / fh) >= minTile) return focusGeometry(width, height, f.x0, f.y0, f.x1, f.y1)
+  const tile = Math.min(minTile, height / fh)
+  const vw = Math.min(fw, width / tile)
+  const p = (1 - Math.cos((2 * Math.PI * t) / period)) / 2
+  const x0 = f.x0 + p * (fw - vw)
+  return focusGeometry(width, height, x0, f.y0, x0 + vw, f.y1)
+}
+
 export const tileAt = (g: Geometry, px: number, py: number): { x: number; y: number } | null => {
   const x = Math.floor((px - g.ox) / g.tile)
   const y = Math.floor((py - g.oy) / g.tile)
