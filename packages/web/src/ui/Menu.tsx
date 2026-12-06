@@ -340,17 +340,20 @@ function Frontier({ results, mask }: { results: ReadonlyArray<LabResult> | null;
         <span><i className="k-front" />On the frontier</span>
         <span><i className="k-dom" />Dominated</span>
       </div>
-      <table className="sr-only">
-        <caption>All 16 pipelines after {LAB_TICKS} ticks</caption>
-        <thead>
-          <tr><th>Pipeline</th><th>Shipped</th><th>Incidents</th><th>Escaped defects</th><th>Lead time</th></tr>
-        </thead>
-        <tbody>
-          {results.map((r) => (
-            <tr key={r.mask}><th>{labName(r.mask)}</th><td>{r.shipped}</td><td>{r.incidents}</td><td>{r.escaped}</td><td>{fixed(r.leadTime)}</td></tr>
-          ))}
-        </tbody>
-      </table>
+      {/* tables ignore a 1px width, so the visually hidden box wraps the table */}
+      <div className="sr-only">
+        <table>
+          <caption>All 16 pipelines after {LAB_TICKS} ticks</caption>
+          <thead>
+            <tr><th>Pipeline</th><th>Shipped</th><th>Incidents</th><th>Escaped defects</th><th>Lead time</th></tr>
+          </thead>
+          <tbody>
+            {results.map((r) => (
+              <tr key={r.mask}><th>{labName(r.mask)}</th><td>{r.shipped}</td><td>{r.incidents}</td><td>{r.escaped}</td><td>{fixed(r.leadTime)}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </>
   )
 }
