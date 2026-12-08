@@ -108,3 +108,7 @@ nothing.
 | `GET /api/boards/:board` | top 50 for `daily:YYYY-MM-DD` or `contract:<id>` |
 | `GET /api/runs/:runId` | a stored replay |
 | `GET /api/health` | liveness |
+
+## License
+
+[MIT](LICENSE)
