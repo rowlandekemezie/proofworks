@@ -15,6 +15,7 @@
     "verify:tla": "bash scripts/tlc.sh",
     "verify": "pnpm lint:state && pnpm typecheck && pnpm props && pnpm verify:lean && pnpm verify:formal && pnpm verify:tla",
     "deploy": "pnpm build && alchemy deploy",
+    "deploy:prod": "pnpm build && PW_DOMAIN=play.swfactory.org alchemy deploy --stage prod",
     "destroy": "alchemy destroy"
   },
   "devDependencies": {

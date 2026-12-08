@@ -2,7 +2,7 @@
 
 **A software factory game where the verification techniques are the upgrades.**
 
-Play: https://proofworks-proofworks-prod-i3ltl7upyjihiakd.rowland-ekemezie.workers.dev
+**Play free in your browser: [play.swfactory.org](https://play.swfactory.org)** · Part of [swfactory](https://swfactory.org), news and lessons on the software factory and harness engineering.
 
 You lay out a delivery pipeline on a grid: intake → spec → dev → checks → deploy.
 Features flow through it as items, defects hide inside them, and escaped bugs
@@ -89,11 +89,11 @@ SEMANTICS.md            the flow contract
 packages/kernel         pure game: flow core, economy, scenarios, lessons, model checker, prover
 packages/api            Effect Schema wire types shared by client and server
 packages/web            Vite + React view, XState app machine, 3D floor (three.js) with a 2D canvas fallback
-packages/server         Effect worker + Durable Object leaderboard (Alchemy)
+packages/server         Effect worker + Durable Object leaderboard (Alchemy), analytics proxy
 proofs/                 Lean 4 model, proofs, flowcheck oracle, differential test
 spec/tla/               TLA+ specs and TLC configurations
 test/                   cross-language properties (TS ↔ Lean)
-scripts/                lint, TLC runner, trace conversion
+scripts/                lint, TLC runner, trace conversion, share card and icons
 alchemy.run.ts          Cloudflare stack: Worker + Durable Object + static assets
 ```
 
@@ -143,8 +143,13 @@ export CLOUDFLARE_API_TOKEN=...   # a token allowed to edit Workers
 export CLOUDFLARE_ACCOUNT_ID=...
 pnpm run deploy                   # `pnpm deploy` is a pnpm builtin, so use `run`
 pnpm run deploy --stage prod      # a named stage
+pnpm run deploy:prod              # the prod stage on play.swfactory.org
 pnpm run destroy
 ```
+
+`PW_DOMAIN` attaches a custom domain (its zone must be on the same Cloudflare
+account); without it the game is served from `workers.dev` only, and that copy
+is marked `noindex`.
 
 Instead of a token you can sign in once with `alchemy profile edit --add Cloudflare`
 (OAuth device login). Deploy state lives in a state-store Worker on your account,
@@ -152,7 +157,30 @@ so deploys from any machine or from CI share it.
 
 CI (`.github/workflows/verify.yml`) runs every check above. On pushes to `main`
 it then deploys the `prod` stage, using the repository secrets
-`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` and the variable
+`PW_DOMAIN=play.swfactory.org`.
+
+### Analytics
+
+On `play.swfactory.org` only, the game loads [PostHog](https://posthog.com)
+once the page is idle and sends events through its own origin at `/ph`
+(`packages/server/src/posthog.ts`). It sets no cookies, and the session ends
+with the tab. Local dev, `workers.dev` and forks send nothing. What gets
+reported is a pure function of the app machine's steps
+(`packages/web/src/telemetry.ts`): page views, games started and finished
+(scenario, outcome, score), lessons opened and answered, factory
+verifications, leaderboard views and submitted runs. Only ids and numbers are
+sent, never player names or anything typed; a property in
+`packages/web/test/machine.prop.ts` checks that. To fork, change the key and
+host in `packages/web/src/analytics.ts`.
+
+### Search and AI answers
+
+`packages/web/index.html` carries the meta tags, a share card and schema.org
+JSON-LD (`VideoGame` + `LearningResource`). It also holds a plain-HTML summary
+of the game inside `#root` for crawlers that don't run JavaScript; React
+replaces it on load. `public/` has `robots.txt`, `sitemap.xml`, `llms.txt` and
+the icons; `node scripts/share-images.mts` re-renders the card and icons.
 
 ### API
 

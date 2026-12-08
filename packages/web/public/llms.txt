@@ -1,0 +1,33 @@
+# Proofworks
+
+> A free browser game about running a software factory: lay out a delivery pipeline, ship features and keep defects out of production. Every upgrade is an interactive lesson in a real verification technique. Play at https://play.swfactory.org/. Made by swfactory (https://swfactory.org), a news and learning site on the software factory and harness engineering.
+
+## How the game works
+
+- You build a pipeline on a grid: intake, spec, dev, checks and deploy stations, connected by ports.
+- Features flow through it as items. Defects hide inside them, and defects that reach production become incidents.
+- Each contract raises the bar. To keep up, you unlock better checks. Each unlock is a lesson you must pass.
+- There are six campaign contracts (Hello, Ship; Bugs Bite Back; Edge of the Map; Race Day; Flight Software; Flow State), a seeded Daily Foundry with a global leaderboard, and a sandbox.
+- Scores are never trusted from the browser: the server re-simulates each submitted replay with the same kernel and computes the score itself.
+- The Verify Factory button model-checks the player's own pipeline layout and plays any counterexample back on the floor.
+
+## What it teaches
+
+- Example Tests: example-based testing and its blind spots (picking examples that expose a leap-year bug).
+- Property Hunt: property-based testing with fast-check; generators, properties and shrinking.
+- Interleaving Hunt: race conditions and model checking (scheduling two workers into a lost update, then letting a model checker find it).
+- Invariants: TLA+ invariants, safety versus liveness, with an in-browser explicit-state checker.
+- Proof Forge: interactive theorem proving with Lean 4 tactics; accepted proofs are checked against the real Lean compiler.
+- Little's Law: throughput, work in progress (WIP) limits and lead time, measured on the player's own factory.
+
+## How it is built
+
+The game's flow semantics are implemented three times and cross-checked: TypeScript (runs the game), TLA+ (model-checked with TLC, and used to validate recorded game traces), and Lean 4 (proves that every micro-step preserves seven invariants, so they hold in every reachable state). Every test is a fast-check property. All client state lives in one XState machine. It runs on Cloudflare Workers, with a Durable Object per leaderboard, deployed with Alchemy.
+
+- [Source code](https://github.com/rowlandekemezie/proofworks): TypeScript, Lean 4 and TLA+
+
+## Related
+
+- [swfactory](https://swfactory.org/): news, papers and hands-on lessons on the software factory and harness engineering
+- [swfactory lessons on evals and verification](https://swfactory.org/learn)
+- [swfactory llms.txt](https://swfactory.org/llms.txt)

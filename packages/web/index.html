@@ -3,13 +3,145 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>Proofworks</title>
-    <meta name="description" content="A software factory game where you learn property testing, model checking, TLA+ and Lean proofs by shipping features without setting production on fire." />
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <title>Proofworks — a factory game about proving software works</title>
+    <meta name="description" content="Build a delivery pipeline, ship features and keep bugs out of production. Learn property tests, model checking, TLA+ and Lean proofs as you play. Free, in your browser." />
+    <link rel="canonical" href="https://play.swfactory.org/" />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
     <meta name="theme-color" content="#08090a" />
+    <meta name="color-scheme" content="dark" />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Proofworks · swfactory" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:url" content="https://play.swfactory.org/" />
+    <meta property="og:title" content="Proofworks — a factory game about proving software works" />
+    <meta property="og:description" content="Ship features without setting production on fire. Every upgrade is a real verification technique: property tests, model checking, TLA+, Lean 4 proofs." />
+    <meta property="og:image" content="https://play.swfactory.org/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Proofworks: Ship features. Don't set production on fire. Prove it." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Proofworks — a factory game about proving software works" />
+    <meta name="twitter:description" content="Ship features without setting production on fire. Every upgrade is a real verification technique: property tests, model checking, TLA+, Lean 4 proofs." />
+    <meta name="twitter:image" content="https://play.swfactory.org/og.png" />
+
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="alternate" type="text/plain" title="llms.txt" href="/llms.txt" />
+
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "Organization",
+            "@id": "https://swfactory.org/#org",
+            "name": "swfactory",
+            "url": "https://swfactory.org/",
+            "logo": "https://swfactory.org/icon-512.png"
+          },
+          {
+            "@type": "WebSite",
+            "@id": "https://play.swfactory.org/#website",
+            "url": "https://play.swfactory.org/",
+            "name": "Proofworks",
+            "inLanguage": "en",
+            "publisher": { "@id": "https://swfactory.org/#org" }
+          },
+          {
+            "@type": ["VideoGame", "LearningResource"],
+            "@id": "https://play.swfactory.org/#game",
+            "name": "Proofworks",
+            "url": "https://play.swfactory.org/",
+            "description": "A software factory game. Lay out a delivery pipeline, ship features and keep defects out of production. Every upgrade is an interactive lesson in a real verification technique: example tests, property-based testing, model checking, TLA+ specifications, Lean 4 proofs and flow.",
+            "image": "https://play.swfactory.org/og.png",
+            "screenshot": "https://play.swfactory.org/og.png",
+            "inLanguage": "en",
+            "genre": ["Simulation", "Puzzle", "Educational"],
+            "gamePlatform": "Web browser",
+            "applicationCategory": "GameApplication",
+            "operatingSystem": "Any (runs in the browser)",
+            "playMode": "SinglePlayer",
+            "isAccessibleForFree": true,
+            "offers": { "@type": "Offer", "price": 0, "priceCurrency": "USD", "category": "Free" },
+            "publisher": { "@id": "https://swfactory.org/#org" },
+            "isPartOf": { "@id": "https://play.swfactory.org/#website" },
+            "learningResourceType": "Educational game",
+            "educationalUse": "Self-directed practice",
+            "audience": { "@type": "Audience", "audienceType": "Software engineers" },
+            "teaches": [
+              "Example-based testing",
+              "Property-based testing with fast-check",
+              "Model checking with TLA+ and TLC",
+              "TLA+ invariants, safety and liveness",
+              "Interactive theorem proving in Lean 4",
+              "Little's law and WIP limits"
+            ],
+            "hasPart": [
+              { "@type": "LearningResource", "name": "Example Tests", "teaches": "Example-based testing and its blind spots" },
+              { "@type": "LearningResource", "name": "Property Hunt", "teaches": "Generators, properties and shrinking with fast-check" },
+              { "@type": "LearningResource", "name": "Interleaving Hunt", "teaches": "Race conditions and model checking" },
+              { "@type": "LearningResource", "name": "Invariants", "teaches": "TLA+ invariants, safety versus liveness" },
+              { "@type": "LearningResource", "name": "Proof Forge", "teaches": "Lean 4 tactics" },
+              { "@type": "LearningResource", "name": "Little's Law", "teaches": "Throughput, WIP and lead time" }
+            ],
+            "subjectOf": {
+              "@type": "SoftwareSourceCode",
+              "codeRepository": "https://github.com/rowlandekemezie/proofworks",
+              "programmingLanguage": ["TypeScript", "Lean 4", "TLA+"]
+            }
+          }
+        ]
+      }
+    </script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- What crawlers and answer engines read without running JavaScript. The game replaces it on load. -->
+      <main class="pw-pre">
+        <p class="pw-brand"><img src="/favicon.svg" width="28" height="28" alt="" /> Proofworks</p>
+        <h1>A factory game about shipping software and proving it works.</h1>
+        <p>
+          Lay out a delivery pipeline on a grid: intake, spec, dev, checks, deploy. Features flow through it, defects hide inside them,
+          and escaped bugs turn into production incidents. Each contract raises the bar. To keep up you unlock better checks, and every
+          unlock is an interactive lesson in a real verification technique.
+        </p>
+        <h2>What you learn</h2>
+        <ul>
+          <li><strong>Example Tests</strong>: example-based testing and its blind spots, by picking examples that expose a leap-year bug.</li>
+          <li><strong>Property Hunt</strong>: generators, properties and shrinking, by running fast-check live until it finds and shrinks a run-length bug.</li>
+          <li><strong>Interleaving Hunt</strong>: race conditions, by scheduling two workers into a lost update, then letting a model checker find it.</li>
+          <li><strong>Invariants</strong>: TLA+ invariants, safety and liveness, with an in-browser explicit-state checker on three designs.</li>
+          <li><strong>Proof Forge</strong>: Lean 4 tactics, in a tactic subset whose accepted proofs are checked against the real Lean compiler.</li>
+          <li><strong>Little's Law</strong>: throughput, work in progress and lead time, read from your own factory.</li>
+        </ul>
+        <h2>How to play</h2>
+        <p>
+          Six campaign contracts (Hello, Ship; Bugs Bite Back; Edge of the Map; Race Day; Flight Software; Flow State), a seeded
+          <strong>Daily Foundry</strong> with a global leaderboard, and a sandbox. Scores are verified on the server by replaying your run
+          tick for tick, and <strong>Verify Factory</strong> model-checks your pipeline and plays any counterexample back on the floor.
+        </p>
+        <h2>Built the way it teaches</h2>
+        <p>
+          The game's flow rules are written three times, in TypeScript, TLA+ and Lean 4, and checked against each other. Lean proves
+          seven invariants hold in every reachable state, TLC model-checks the specs, and every test is a fast-check property.
+          The source is on <a href="https://github.com/rowlandekemezie/proofworks">GitHub</a>.
+        </p>
+        <p>Free, no account, runs in your browser. Part of <a href="https://swfactory.org/">swfactory</a>, news and lessons on the software factory.</p>
+        <noscript><p><strong>Proofworks runs in your browser and needs JavaScript.</strong></p></noscript>
+      </main>
+      <style>
+        .pw-pre { max-width: 720px; margin: 0 auto; padding: 56px 20px 80px; color: #c9ccd3; background: #08090a; font: 16px/1.6 "Inter Variable", Inter, -apple-system, system-ui, sans-serif; }
+        .pw-pre h1 { color: #f7f8f8; font-size: clamp(28px, 6vw, 40px); line-height: 1.1; letter-spacing: -0.02em; margin: 20px 0 16px; }
+        .pw-pre h2 { color: #f7f8f8; font-size: 18px; margin: 32px 0 8px; }
+        .pw-pre strong { color: #f7f8f8; }
+        .pw-pre a { color: #8a93f5; }
+        .pw-pre ul { padding-left: 20px; }
+        .pw-brand { display: flex; align-items: center; gap: 10px; color: #f7f8f8; font-weight: 650; }
+      </style>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

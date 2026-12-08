@@ -13,6 +13,7 @@ import type { Profile } from "../src/storage.ts"
 import type { BoardView, SubmitResult } from "@proofworks/api"
 import type { VerifyResult } from "../src/verify.ts"
 import type { LabResult } from "../src/lab.ts"
+import { observe, type Track } from "../src/telemetry.ts"
 import { LIMITS } from "../src/camera.ts"
 import { ANSWERS } from "../../kernel/test/answers.ts"
 import { command, seed } from "../../kernel/test/arbitraries.ts"
@@ -262,6 +263,38 @@ describe("app machine", () => {
         if (q.trim() === "") expect(ranked.map((r) => r.cmd.id)).toEqual(all.map((c) => c.id))
         for (const r of ranked) expect(fuzzy(q, r.cmd.label)).not.toBeNull()
       }),
+    )
+  })
+})
+
+describe("analytics", () => {
+  const EVENTS = new Set(["game_started", "game_finished", "factory_verified", "lesson_opened", "lesson_answered", "run_submitted", "leaderboard_opened", "replay_watched"])
+  const WORDS = new Set([...Object.keys(ANSWERS), "first-ship", "bugs-bite", "edge-cases", "race-day", "flight-software", "flow-state", "daily", "sandbox", "none", "won", "lost", "running", "menu", "next", "retry", "other", "contract"])
+
+  it("reports only known events, carrying ids and numbers, never what the player typed", async () => {
+    await fc.assert(
+      fc.asyncProperty(scenario, seed, fc.array(event, { maxLength: 60 }), async (sc, sd, events) => {
+        const sent: Track[] = []
+        const actor = createActor(testMachine, { inspect: observe((t) => sent.push(t)) }).start()
+        await waitFor(actor, (s) => s.matches("menu"))
+        actor.send(sc === "sandbox" ? { type: "SANDBOX", seed: sd, at: at() } : { type: "PLAY", scenario: sc, seed: sd, at: at() })
+        actor.send({ type: "BEGIN" })
+        for (const e of events) {
+          const id = actor.getSnapshot().context.lesson?.id
+          actor.send(e.type === "LESSON.SUBMIT" && e.answer === "__ANSWER__" ? { ...e, answer: id ? ANSWERS[id] : "" } : e)
+        }
+        expect(sent[0]).toEqual({ event: "game_started", props: { scenario: sc, via: sc === "sandbox" ? "sandbox" : "menu" } })
+        for (const t of sent) {
+          expect(EVENTS.has(t.event)).toBe(true)
+          for (const v of Object.values(t.props)) if (typeof v === "string") expect(WORDS.has(v)).toBe(true)
+        }
+        // A finished game is reported once, with the outcome the player saw.
+        const finished = sent.filter((t) => t.event === "game_finished")
+        expect(finished.length).toBeLessThanOrEqual(1)
+        if (actor.getSnapshot().matches({ game: "debrief" })) expect(finished[0]?.props.outcome).toBe(actor.getSnapshot().context.game!.phase)
+        actor.stop()
+      }),
+      { numRuns: 100 },
     )
   })
 })

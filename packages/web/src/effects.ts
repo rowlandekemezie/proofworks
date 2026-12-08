@@ -38,3 +38,9 @@ export const randomId = (): string =>
 
 /** Resolve on the next macrotask: lets long pure computations yield to input and paint. */
 export const yieldToBrowser = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0))
+
+/** Run `fn` once the browser is idle (or after a short delay where idle callbacks don't exist). */
+export const whenIdle = (fn: () => void): void => {
+  if ("requestIdleCallback" in window) requestIdleCallback(fn, { timeout: 2500 })
+  else setTimeout(fn, 1200)
+}

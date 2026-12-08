@@ -26,7 +26,7 @@ const RULES: ReadonlyArray<Rule> = [
   { name: "draws ambient randomness", re: /\bMath\.random\s*\(|\bcrypto\.(getRandomValues|randomUUID)\s*\(/, allow: ["packages/web/src/effects.ts"] },
   { name: "touches browser storage", re: /\b(localStorage|sessionStorage|indexedDB)\b/, allow: ["packages/web/src/effects.ts"] },
   { name: "starts a timer", re: /\b(setInterval|setTimeout)\s*\(/, allow: ["packages/web/src/effects.ts"] },
-  { name: "does network I/O", re: /\bfetch\s*\(/, allow: ["packages/web/src/api.ts"] },
+  { name: "does network I/O", re: /\bfetch\s*\(/, allow: ["packages/web/src/api.ts", "packages/server/src/posthog.ts"] },
   { name: "holds React component state", re: /\buse(State|Reducer|SyncExternalStore)\b/, allow: [] },
   { name: "declares a mutable module-level variable", re: /^(export\s+)?(let|var)\s/, allow: [] },
 ]

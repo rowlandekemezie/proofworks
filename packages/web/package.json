@@ -15,6 +15,7 @@
     "@xstate/react": "6.1.0",
     "effect": "4.2.0",
     "fast-check": "4.11.0",
+    "posthog-js": "1.457.14",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "three": "0.181.0",

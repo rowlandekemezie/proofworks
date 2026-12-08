@@ -66,6 +66,8 @@ jobs:
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      # play.swfactory.org; leave the variable unset to deploy to workers.dev only.
+      PW_DOMAIN: ${{ vars.PW_DOMAIN }}
       DO_NOT_TRACK: "1"
     steps:
       - uses: actions/checkout@v4

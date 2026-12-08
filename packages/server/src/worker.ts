@@ -8,6 +8,7 @@ import { HttpServerRequest } from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import Leaderboard from "./Leaderboard.ts"
 import { route } from "./http.ts"
+import { isPosthogPath, proxyPosthog } from "./posthog.ts"
 
 const json = (status: number, body: unknown) =>
   HttpServerResponse.jsonUnsafe(body, { status, headers: { "cache-control": "no-store" } })
@@ -16,7 +17,10 @@ export default Cloudflare.Worker(
   "Proofworks",
   {
     main: import.meta.url,
-    assets: { directory: "packages/web/dist", runWorkerFirst: ["/api/*"], notFoundHandling: "single-page-application" },
+    assets: { directory: "packages/web/dist", runWorkerFirst: ["/api/*", "/ph/*"], notFoundHandling: "single-page-application" },
+    // Custom domain (its zone must be on the same Cloudflare account). Set PW_DOMAIN=play.swfactory.org
+    // at deploy time; leave it unset to deploy to workers.dev only.
+    ...(globalThis.process?.env?.PW_DOMAIN ? { domain: globalThis.process.env.PW_DOMAIN } : {}),
   },
   Effect.gen(function* () {
     const boards = yield* Leaderboard
@@ -24,6 +28,11 @@ export default Cloudflare.Worker(
       fetch: Effect.gen(function* () {
         const request = yield* HttpServerRequest
         const url = new URL(request.url, "http://local")
+        // Analytics, forwarded as is: any method, never cached.
+        if (isPosthogPath(url.pathname) && request.source instanceof Request) {
+          const req = request.source
+          return HttpServerResponse.fromWeb(yield* Effect.promise(() => proxyPosthog(req)))
+        }
         const body = request.method === "POST" ? yield* request.json.pipe(Effect.orElseSucceed(() => null)) : null
         const plan = route(request.method, url.pathname, body, Date.now())
         switch (plan.t) {
