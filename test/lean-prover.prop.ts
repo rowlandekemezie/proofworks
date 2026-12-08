@@ -17,13 +17,16 @@ import * as P from "../packages/kernel/src/prover.ts"
 import { ANSWERS } from "../packages/kernel/test/answers.ts"
 import { leanTheorem, prop, randomProof } from "../packages/kernel/test/proofgen.ts"
 
+// Run from proofs/ so elan picks the toolchain pinned in proofs/lean-toolchain.
+const PROOFS = join(import.meta.dirname, "..", "proofs")
+
 const lean = (source: string): { ok: boolean; out: string } => {
   const dir = mkdtempSync(join(tmpdir(), "pw-lean-"))
   try {
     const file = join(dir, "Check.lean")
     writeFileSync(file, source)
     try {
-      return { ok: true, out: execFileSync("lean", [file], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }) }
+      return { ok: true, out: execFileSync("lean", [file], { cwd: PROOFS, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }) }
     } catch (e) {
       const err = e as { stdout?: string; stderr?: string }
       return { ok: false, out: `${err.stdout ?? ""}${err.stderr ?? ""}` }

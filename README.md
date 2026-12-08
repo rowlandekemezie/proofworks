@@ -158,7 +158,8 @@ so deploys from any machine or from CI share it.
 CI (`.github/workflows/verify.yml`) runs every check above. On pushes to `main`
 it then deploys the `prod` stage, using the repository secrets
 `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` and the variable
-`PW_DOMAIN=play.swfactory.org`.
+`PW_DOMAIN=play.swfactory.org`. Until both secrets are set, the deploy job is
+skipped and the run says why.
 
 ### Analytics
 
